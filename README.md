@@ -52,7 +52,7 @@ Every call exists twice: `name(...)` is synchronous, `name_async(...)` is for th
 `if_match=<etag>` (write only over that version). A refused condition raises `PreconditionFailed`, which
 is not retried.
 
-**What the conditions guarantee depends on the store.** Behind rclone's `serve s3`, the gateway used to
+**What the conditions guarantee depends on the store.** Behind `rclone serve s3`, the gateway used to
 reach Oracle Object Storage without stored keys, `If-None-Match: *` is **not atomic**: in a test, two of
 twenty parallel creates both succeeded. Do not build a lock on it there.
 

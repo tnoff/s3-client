@@ -1,12 +1,15 @@
-ETag
-MinIO
 aiohttp
 asyncio
 boto
+checksums
 config
+CRC
 discord
+etag
+ETag
 hathor
 io
+MinIO
 mp
 multipart
 PyPI
