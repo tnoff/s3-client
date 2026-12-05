@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "s3-client"
+dynamic = ["version"]
+description = "Small SigV4 S3 client, sync and async, for S3-compatible stores"
+authors = [
+    {name = "Tyler D. North", email = "me@tyler-north.com"},
+]
+requires-python = ">=3.13"
+dependencies = [
+    "aiohttp==3.14.5",
+    "requests==2.34.2",
+    "urllib3==2.8.0",
+    "yarl==1.25.1",
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "tox==4.67.20",
+    "pylint==4.1.5",
+    "pytest-cov==7.1.0",
+    "pytest-mock==3.17.0",
+    "requests-mock==1.12.1",
+    "bandit==1.9.4",
+]
+
+[tool.setuptools.dynamic]
+version = {file = "VERSION"}
+
+[tool.setuptools.packages.find]
+exclude = ["tests"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "strict"
+asyncio_default_fixture_loop_scope = "function"
+python_files = ["tests/test_*.py"]
+filterwarnings = ["error"]

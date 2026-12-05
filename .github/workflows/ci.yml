@@ -1,0 +1,154 @@
+name: CI
+
+# Pull-request checks, ported from .gitlab-ci.yml. Shared jobs come from
+# tnoff/github-workflows, SHA-pinned the same way the GitLab `include:` refs
+# were; Renovate's github-actions manager keeps the pins current.
+
+on:
+  pull_request:
+
+# One in-flight run per PR. Renovate force-pushes on rebase
+# (rebaseWhen: behind-base-branch), and without this every rebase leaves its
+# predecessor running to completion.
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # A PR that touches only catalog-info.yaml or renovate.json changes nothing any
+  # job here inspects: no source, no image input, no packaging metadata, no
+  # workflow. So all of them gate on this and CI reduces to the aggregate.
+  #
+  # This MUST stay a job-level `if:` and never become a workflow-level
+  # `paths-ignore`. The branch ruleset requires the `CI result` context;
+  # `paths-ignore` stops the whole workflow, so that context never reports at all
+  # -- and a required check that never reports blocks the PR forever, where a
+  # SKIPPED job scores as success. The two failure modes look nothing alike.
+  #
+  # Two files, named exactly, anchored. Not a prefix, not a glob, not a
+  # deny-list of "things that feel unimportant": a list that grows by feel is one
+  # somebody eventually adds a file to that did matter.
+  #
+  # An empty or unreadable diff yields false, which runs everything.
+  metadata:
+    name: Detect metadata-only change
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    outputs:
+      only: ${{ steps.filter.outputs.only }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Filter
+        id: filter
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --quiet origin "${BASE_REF}"
+          FILES="$(git diff --name-only "origin/${BASE_REF}...HEAD")"
+          ONLY=false
+          if [ -n "${FILES}" ]; then
+            OTHER="$(printf '%s\n' "${FILES}" | grep -vE '^(catalog-info\.yaml|renovate\.json)$' || true)"
+            [ -z "${OTHER}" ] && ONLY=true
+          fi
+          echo "changed files:"
+          printf '%s\n' "${FILES}" | sed -n 's/^/  /p'
+          echo "metadata-only: ${ONLY}"
+          echo "only=${ONLY}" >> "$GITHUB_OUTPUT"
+
+  secrets:
+    name: Scan for secrets
+    needs: metadata
+    if: needs.metadata.outputs.only != 'true'
+    uses: tnoff/github-workflows/.github/workflows/trufflehog.yml@b56606873ed2a7885779f3106a6beaeda4a30e28  # trufflehog-v1.0.3
+
+  spellcheck:
+    name: Spellcheck
+    needs: metadata
+    if: needs.metadata.outputs.only != 'true'
+    uses: tnoff/github-workflows/.github/workflows/spellcheck.yml@adea087c43d56fd13d5b1abf2d5f2ba3e695784d  # spellcheck-v1.0.0
+
+  # No system libraries are needed: aiohttp and requests ship wheels.
+  tox:
+    name: Tox
+    needs: metadata
+    if: needs.metadata.outputs.only != 'true'
+    uses: tnoff/github-workflows/.github/workflows/tox.yml@0187ea90447a0943dd20b0ea0483b20c3878e76b  # tox-v1.1.1
+    with:
+      # This workflow only runs on pull_request, and a cache saved by a PR is
+      # readable by that PR alone. scheduled.yml's `tox-cache` job is the one
+      # place that saves; PRs restore from it (tox-v1.1.0 restore-keys).
+      cache_save_on_pull_request: false
+
+  bump-version:
+    name: Bump version
+    # Matches the GitLab rule. The dev- prefix comes from the shared python
+    # preset and is load-bearing: it is what decides whether an update bumps
+    # VERSION, writes a changelog fragment, and therefore cuts a release.
+    if: startsWith(github.head_ref, 'renovate/dev-')
+    permissions:
+      contents: write
+    uses: tnoff/github-workflows/.github/workflows/bump-version.yml@c804443f159eee3ebaece0dc57174cfc3387f4b3  # bump-version-v1.1.1
+    with:
+      bump_changelog: true
+    secrets:
+      app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+      app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
+  # Catches a `uses:` whose inputs or secrets no longer match the pinned callee.
+  # That mismatch fails the calling workflow at STARTUP -- no job is created, no
+  # check reports, and no `workflow_run` event fires -- so neither this checks
+  # list nor notify-failure.yml can see it. It is how one upstream secret rename
+  # left `Release` dead in nine repos for five days in September 2026.
+  contracts:
+    name: Workflow contracts
+    needs: metadata
+    if: needs.metadata.outputs.only != 'true'
+    uses: tnoff/github-workflows/.github/workflows/check-workflow-contracts.yml@adea087c43d56fd13d5b1abf2d5f2ba3e695784d  # check-workflow-contracts-v1.0.0
+
+  result:
+    name: CI result
+    # The stable name for the branch ruleset to require.
+    #
+    # Requiring the individual jobs by name does not gate anything: GitHub
+    # scores a `skipped` required check as SUCCESS, and every shared workflow
+    # here carries an `allow_fork_prs` gate that can skip its only job. Tox's
+    # matrix is worse -- the legs come from `tox -l` at runtime, so naming
+    # `tox (3.13)` couples the ruleset to a file in a different repo.
+    #
+    # This job always runs and its name never changes, so the ruleset requires
+    # exactly one context and the jobs underneath stay free to change.
+    if: always()
+    needs: [secrets, spellcheck, tox, contracts, metadata]
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+    steps:
+      - name: Summarise
+        run: |
+          echo "secrets:    ${{ needs.secrets.result }}"
+          echo "metadata:  ${{ needs.metadata.result }}"
+          echo "spellcheck: ${{ needs.spellcheck.result }}"
+          echo "tox:        ${{ needs.tox.result }}"
+          echo "contracts:  ${{ needs.contracts.result }}"
+
+      - name: Fail if any job failed
+        # `skipped` is deliberately allowed: with allow_fork_prs false a fork
+        # PR skips the cascade, which is the intended outcome, not a failure.
+        if: >-
+          needs.secrets.result == 'failure' || needs.secrets.result == 'cancelled' ||
+          needs.spellcheck.result == 'failure' || needs.spellcheck.result == 'cancelled' ||
+          needs.tox.result == 'failure' || needs.tox.result == 'cancelled' ||
+          needs.contracts.result == 'failure' || needs.contracts.result == 'cancelled' ||
+          needs.metadata.result == 'failure' || needs.metadata.result == 'cancelled'
+        run: |
+          echo "::error::One or more CI jobs did not pass."
+          exit 1

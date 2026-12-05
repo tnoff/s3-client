@@ -1,0 +1,9 @@
+build/
+*.egg-info/
+*.pyc
+htmlcov/
+.tox/
+.coverage
+CLAUDE.md
+venv/
+coverage.xml

@@ -1,0 +1,220 @@
+'''
+The synchronous calls, sent with requests. Every call takes an optional `config`, read from the
+environment when not given (see config.config_from_env)
+'''
+import base64
+import hashlib
+import logging
+import os
+from pathlib import Path
+from typing import BinaryIO
+
+import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
+
+from s3_client.config import RETRY_STATUSES, S3Config, config_from_env
+from s3_client.digest import DIGEST_CHUNK_BYTES, DIGEST_LENGTH, key_digest
+from s3_client.errors import ObjectDigestMismatch, ObjectStorageException, S3RequestError, translating
+from s3_client.info import (
+    ObjectInfo, check_range_honoured, head_failure, object_info, range_header, write_headers,
+)
+from s3_client.signing import EMPTY_PAYLOAD_HASH, prepare_request, payload_hash_for
+from s3_client.xmlparse import ET, ListingPager, error_code
+
+logger = logging.getLogger(__name__)
+
+# Bytes moved between the socket and a file at a time by get_file.
+STREAM_CHUNK_BYTES = 256 * 1024
+
+def _session(config: S3Config) -> requests.Session:
+    session = requests.Session()
+    retry = Retry(
+        total=config.max_attempts - 1,
+        backoff_factor=config.retry_backoff,
+        status_forcelist=RETRY_STATUSES,
+        allowed_methods=frozenset({'GET', 'PUT', 'DELETE', 'HEAD'}),
+        raise_on_status=False,
+    )
+    adapter = HTTPAdapter(max_retries=retry)
+    session.mount('https://', adapter)
+    session.mount('http://', adapter)
+    return session
+
+def status_error(method: str, bucket: str, key: str, status: int, content: bytes) -> S3RequestError:
+    '''
+    The error for an answer with a failing status
+    '''
+    code = error_code(content)
+    return S3RequestError(f'{method} {bucket}/{key} returned {status} {code or ""}'.rstrip(), status=status, code=code)
+
+def s3_request(method: str, bucket: str, key: str = '', *, #pylint:disable=too-many-arguments
+               params: list[tuple[str, str]] | None = None, body: bytes | BinaryIO = b'',
+               headers: dict[str, str] | None = None, config: S3Config | None = None,
+               payload_hash: str | None = None) -> requests.Response:
+    '''
+    Send one signed request to `<endpoint>/<bucket>/<key>` and return the response.
+
+    `body` is bytes, or an open binary file that requests streams from disk; for a file the caller
+    must pass its SHA-256 as `payload_hash`, since the signature covers it and it cannot be read
+    twice. A retry rewinds the file.
+
+    Raises S3RequestError when the store cannot be reached or answers with an error status.
+    '''
+    config = config or config_from_env()
+    if payload_hash is None:
+        payload_hash = payload_hash_for(body)
+    url, signed = prepare_request(config, method, bucket, key, params, payload_hash, headers)
+    try:
+        with _session(config) as session:
+            response = session.request(method, url, data=body or None, headers=signed,
+                                       timeout=(config.connect_timeout, config.read_timeout))
+    except requests.RequestException as e:
+        raise S3RequestError(f'{method} {bucket}/{key} failed: {e}') from e
+    if response.status_code >= 300:
+        raise status_error(method, bucket, key, response.status_code, response.content)
+    return response
+
+def hash_for_upload(file_path: Path, object_name: str) -> tuple[str, str, int]:
+    '''
+    The file's SHA-256 (hex, for the signature), its Content-MD5 header value and its size, after
+    checking the file is there and matches the digest in its key. Reads the file in chunks, so it is
+    never held whole; blocking.
+    '''
+    if not file_path.exists() or not file_path.is_file():
+        raise ObjectStorageException(f'Invalid file path {str(file_path)}')
+    sha = hashlib.sha256()
+    # bandit B324: MD5 is mandated by the S3 Content-MD5 protocol header, not used for security
+    md5 = hashlib.md5(usedforsecurity=False)
+    size = 0
+    with file_path.open('rb') as handle:
+        for chunk in iter(lambda: handle.read(DIGEST_CHUNK_BYTES), b''):
+            sha.update(chunk)
+            md5.update(chunk)
+            size += len(chunk)
+    expected = key_digest(object_name)
+    if expected is not None and sha.hexdigest()[:DIGEST_LENGTH] != expected:
+        raise ObjectStorageException(f'{file_path} does not match the digest in its key {object_name}')
+    return sha.hexdigest(), base64.b64encode(md5.digest()).decode('utf-8'), size
+
+def upload_file(bucket_name: str, file_path: Path, object_name: str = None, *, #pylint:disable=too-many-arguments
+                config: S3Config | None = None, if_match: str | None = None,
+                if_none_match: str | None = None) -> bool:
+    '''
+    Upload a file to object storage. The file is hashed first (the signature needs its SHA-256 up
+    front), then streamed from disk, so it is never held whole in memory.
+
+    if_none_match='*' writes only if the key is free, if_match=<etag> only over that version;
+    otherwise PreconditionFailed is raised. See write_headers.
+    '''
+    file_path = Path(file_path) # Double check its a path
+    object_name = object_name or str(file_path)
+    payload_hash, content_md5, size = hash_for_upload(file_path, object_name)
+    with translating('Error uploading file'), file_path.open('rb') as handle:
+        s3_request('PUT', bucket_name, object_name, body=handle if size else b'', config=config,
+                   headers=write_headers(content_md5=content_md5, if_match=if_match, if_none_match=if_none_match),
+                   payload_hash=payload_hash)
+    return True
+
+def put_bytes(bucket_name: str, object_name: str, data: bytes, *, #pylint:disable=too-many-arguments
+              config: S3Config | None = None, content_type: str | None = None,
+              if_match: str | None = None, if_none_match: str | None = None) -> bool:
+    '''
+    Store bytes under a key. Held whole in memory: for anything large use upload_file.
+    Takes the same conditions as upload_file.
+    '''
+    # bandit B324: MD5 is mandated by the S3 Content-MD5 protocol header, not used for security
+    content_md5 = base64.b64encode(hashlib.md5(data, usedforsecurity=False).digest()).decode('utf-8')
+    with translating('Error storing object'):
+        s3_request('PUT', bucket_name, object_name, body=data, config=config,
+                   headers=write_headers(content_md5=content_md5, content_type=content_type,
+                                         if_match=if_match, if_none_match=if_none_match))
+    return True
+
+def head_object(bucket_name: str, object_name: str, *, config: S3Config | None = None) -> ObjectInfo | None:
+    '''
+    Size, ETag, modification time and content type of an object, or None if there is no such object.
+    '''
+    try:
+        response = s3_request('HEAD', bucket_name, object_name, config=config)
+    except S3RequestError as e:
+        return head_failure(e)
+    return object_info(response.headers)
+
+def get_bytes(bucket_name: str, object_name: str, *, config: S3Config | None = None,
+              start: int | None = None, end: int | None = None) -> bytes:
+    '''
+    The content of an object, held whole in memory: for anything large use get_file, or read it in
+    ranges. `start` and `end` select bytes `start` through `end`, both inclusive as in HTTP; `end` None
+    reads to the end of the object. A store that ignores Range is an error rather than a silently wrong
+    answer.
+    '''
+    with translating('Error downloading object'):
+        response = s3_request('GET', bucket_name, object_name, config=config, headers=range_header(start, end))
+    check_range_honoured(response.status_code, bucket_name, object_name, start, end)
+    return response.content
+
+def check_download(sha, md5, etag: str, object_name: str) -> None:
+    '''
+    The checks made on a downloaded object: the ETag (a mismatch only warns) and the key's digest.
+    '''
+    computed_md5 = md5.hexdigest()
+    etag = etag.strip('"')
+    if etag and '-' not in etag and etag != computed_md5:
+        logger.warning('S3 checksum mismatch: etag=%s computed=%s key=%s', etag, computed_md5, object_name)
+    expected = key_digest(object_name)
+    if expected is not None and sha.hexdigest()[:DIGEST_LENGTH] != expected:
+        raise ObjectDigestMismatch(f'Checksum mismatch downloading {object_name}')
+
+def get_file(bucket_name: str, object_name: str, file_path: Path, *, config: S3Config | None = None) -> bool:
+    '''
+    Download an object to a file. It streams to a temporary file beside the destination a chunk at a
+    time, and replaces the destination only once it has passed the same checks get_file_async makes; a
+    failed or mismatched download leaves nothing behind. A connection that drops mid-body fails the
+    call (get_file_async retries it).
+    '''
+    config = config or config_from_env()
+    file_path = Path(file_path) # Double check its a path
+    partial = file_path.with_name(file_path.name + '.s3part')
+    url, signed = prepare_request(config, 'GET', bucket_name, object_name, None, EMPTY_PAYLOAD_HASH, None)
+    file_path.parent.mkdir(parents=True, exist_ok=True)
+    sha = hashlib.sha256()
+    # bandit B324: comparing against S3 ETag (MD5 is dictated by S3 protocol), not used for security
+    md5 = hashlib.md5(usedforsecurity=False)
+    try:
+        with _session(config) as session:
+            with session.request('GET', url, headers=signed, stream=True,
+                                 timeout=(config.connect_timeout, config.read_timeout)) as response:
+                if response.status_code >= 300:
+                    raise status_error('GET', bucket_name, object_name, response.status_code, response.content)
+                with partial.open('wb') as handle:
+                    for chunk in response.iter_content(STREAM_CHUNK_BYTES):
+                        handle.write(chunk)
+                        sha.update(chunk)
+                        md5.update(chunk)
+                check_download(sha, md5, response.headers.get('ETag', ''), object_name)
+                os.replace(partial, file_path)
+        return True
+    except (S3RequestError, requests.RequestException) as e:
+        raise ObjectStorageException(f'Error downloading file: {e}') from e
+    finally:
+        partial.unlink(missing_ok=True)
+
+def list_objects(bucket_name: str, prefix: str, *, config: S3Config | None = None) -> list[dict]:
+    '''
+    List objects in an S3 bucket with the given prefix, sorted by last_modified descending.
+    Returns [{'key', 'last_modified', 'size', 'etag'}] or [] if no objects found.
+    '''
+    pager = ListingPager(prefix)
+    with translating('Error listing objects', ET.ParseError, TypeError, ValueError):
+        while pager.more:
+            pager.add((s3_request('GET', bucket_name, params=pager.params(), config=config)).content)
+    return pager.results()
+
+def delete_file(bucket_name: str, object_name: str, *, config: S3Config | None = None) -> bool:
+    '''
+    Delete an object from object storage.
+    '''
+    with translating('Error deleting file'):
+        s3_request('DELETE', bucket_name, object_name, config=config)
+    return True

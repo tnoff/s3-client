@@ -1,2 +1,72 @@
 # s3-client
-Small SigV4 S3 client, sync and async, for S3-compatible stores
+
+A small S3 client for S3-compatible object stores (Oracle Object Storage's S3 API, rclone's
+`serve s3`, MinIO), with a synchronous API (requests) and an asyncio one (aiohttp). Requests are signed
+with AWS Signature Version 4 by this library, path-style addressing only.
+
+It exists in place of boto3 because boto3 tracks AWS's defaults, and when those change (the CRC32
+checksums of boto3 1.36) other S3 implementations break, while its near-daily releases made every bump a
+release for every project that uses it. The calls here have not changed in years.
+
+Install it from a release tag; it is not published to PyPI:
+
+```
+s3-client @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.1.0.tar.gz
+```
+
+## Configuration
+
+Read from the environment, under the names boto3 used, so a deployment that already sets them needs no
+change. Or build an `S3Config` yourself and pass it as `config=` to any call.
+
+| Variable | |
+|---|---|
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | static keys (on Oracle, a Customer Secret Key) |
+| `AWS_SESSION_TOKEN` | optional, for temporary credentials |
+| `AWS_SHARED_CREDENTIALS_FILE`, `AWS_PROFILE` | where to read the keys when the two above are unset (default `~/.aws/credentials`, profile `default`) |
+| `AWS_REGION`, `AWS_DEFAULT_REGION` | the signing region (Oracle: for example `us-ashburn-1`) |
+| `AWS_ENDPOINT_URL_S3`, `AWS_ENDPOINT_URL` | the endpoint; AWS's regional one when unset |
+| `AWS_MAX_ATTEMPTS` | attempts per request, the first included (default 5) |
+| `S3_CONNECT_TIMEOUT`, `S3_READ_TIMEOUT` | seconds (default 10 and 300) |
+| `S3_RETRY_BACKOFF` | seconds before the first retry, doubling after (default 0.5) |
+
+There is no instance role lookup, and only the credentials file is read, not `~/.aws/config`.
+
+## Calls
+
+Every call exists twice: `name(...)` is synchronous, `name_async(...)` is for the event loop. Both take
+`config=` and raise `ObjectStorageException` (or a subclass) on failure.
+
+| Call | |
+|---|---|
+| `upload_file(bucket, path, key=None)` | streams a file from disk; hashed first, never held whole |
+| `put_bytes(bucket, key, data)` | small objects, held in memory |
+| `get_file(bucket, key, path)` | streams to a temporary file beside `path` and replaces it once verified |
+| `get_bytes(bucket, key, start=None, end=None)` | held in memory; `start` and `end` read a byte range (inclusive, as in HTTP) |
+| `head_object(bucket, key)` | an `ObjectInfo` (size, etag, last_modified, content_type), or `None` if there is no such object |
+| `list_objects(bucket, prefix)` | `[{'key', 'last_modified', 'size', 'etag'}]`, newest first, following every page |
+| `delete_file(bucket, key)` | |
+| `s3_request(...)` | one signed request, for anything not above |
+
+`upload_file` and `put_bytes` also take `if_none_match='*'` (write only if the key is free) and
+`if_match=<etag>` (write only over that version). A refused condition raises `PreconditionFailed`, which
+is not retried.
+
+**What the conditions guarantee depends on the store.** Behind rclone's `serve s3`, the gateway used to
+reach Oracle Object Storage without stored keys, `If-None-Match: *` is **not atomic**: in a test, two of
+twenty parallel creates both succeeded. Do not build a lock on it there.
+
+A ranged read from a store that ignores `Range` and answers with the whole object is an error, not a
+silently wrong answer.
+
+### Digests in keys
+
+`key_with_digest('queue/a.pcm', content_digest(data))` gives `queue/a.sha256-<digest>.pcm`. Every upload and
+download of such a key checks the bytes against the digest in it (`ObjectDigestMismatch` on a download that
+does not match), so the key names exactly what it should hold. A download is also compared with the ETag,
+which only warns, since a multipart ETag is not an MD5.
+
+### Keys
+
+Keys are encoded for you: spaces, `&`, `+`, `%`, `=` and unicode all work, and the URL is sent exactly as
+it was signed. Pass the key as you mean it, not percent-encoded.
