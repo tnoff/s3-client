@@ -4,3 +4,9 @@ All notable changes to s3-client will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.1.0] - 2026-12-05
+
+### Changed
+
+- First release: the S3 client discord-bot used, moved out of it into its own library, with the same calls in a synchronous and an asyncio form (upload, download, list, delete), and new ones: HEAD (`head_object`), byte-range reads (`get_bytes`), small objects (`put_bytes`), and conditional writes (`if_match`, `if_none_match`, raising `PreconditionFailed`). Every call takes an explicit `config` as well as reading the environment.
+
