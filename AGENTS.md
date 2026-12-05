@@ -1,0 +1,52 @@
+# AGENTS.md
+
+Guidance for AI coding agents working in this repository. For usage see [README.md](README.md); for setup,
+tests and linting see [DEVELOPMENT.md](DEVELOPMENT.md).
+
+## Every change ships a changelog fragment, and a code change bumps `VERSION`
+
+Add `changelog.d/<short-slug>.md` to the PR: one paragraph in the past tense about what changed for someone
+using the library. On release the workflow folds the fragments into `CHANGELOG.md` and deletes them, so never
+edit `CHANGELOG.md` by hand. Also bump `VERSION` in the same PR when the change touches `s3_client/` or
+dependencies: a patch for a `fix:`, a minor for a `feat:`. Merging a bump to `main` is what cuts the release.
+Docs, tests and CI-only changes get a fragment and no bump. Renovate branches named `renovate/dev-*` get both
+from CI.
+
+## Layout
+
+The package is `s3_client/`. Public names are re-exported from `__init__.py`; the modules are:
+
+| Module | Holds |
+|---|---|
+| `errors.py` | the exceptions, and `translating`, the context manager that turns a failed request into the right one |
+| `config.py` | `S3Config` and `config_from_env` |
+| `signing.py` | SigV4, the canonical query, and `prepare_request` (the URL and signed headers of one request) |
+| `digest.py` | digests embedded in keys |
+| `info.py` | `ObjectInfo`, and the headers for ranges and conditional writes |
+| `xmlparse.py` | reading the store's XML (errors, listings) |
+| `sync.py` | the calls, sent with requests |
+| `aio.py` | the same calls, sent with aiohttp |
+
+## Rules that are easy to break
+
+- **Every call exists in both forms, with the same behaviour.** A change to one goes to the other, and anything
+  that is not about the transport (building headers, reading answers, wording errors) lives in a shared module
+  so the two cannot drift. `tests/test_calls.py` runs each call both ways against the same server.
+- **No pylint suppressions for `duplicate-code`.** If the two forms look alike, move what they share.
+- **Signing covers every header you send.** `prepare_request` signs the headers it is given, so `Range`,
+  `If-Match`, `Content-MD5` and the rest go through its `headers` argument, never added afterwards.
+- **The URL is sent exactly as signed** (`encoded=True` for yarl, an already encoded string for requests).
+  `tests/test_calls.py::test_keys_are_encoded_as_signed` covers spaces, `&`, `+`, `%`, `=` and unicode.
+- **Retries re-sign.** Each attempt builds its request afresh so the timestamp is current. A 412 is not retried.
+- **Conditional writes are only as atomic as the store.** Behind rclone's `serve s3` `If-None-Match: *` is not
+  atomic. Say so wherever it is relied on; do not build a lock on it.
+- **boto3 is not a dependency, and must not become one.** That is the point of the library.
+- `S3Response`, `ObjectInfo`, `S3Config` are the only types callers hold; the rest of `info.py` is internal.
+
+## Tests
+
+`tests/helpers.py` has the fakes, `tests/conftest.py` the fixtures. `server` is a real HTTP server on
+localhost that re-computes each request's signature and records the ones that do not match
+(`server.bad_signatures`), so a test of a new call should assert it is empty. The synchronous calls block, so
+a test that runs them against `server` does it through `asyncio.to_thread` (`call()` in `test_calls.py`).
+Coverage must stay at 100%.

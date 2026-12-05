@@ -1,0 +1,40 @@
+name: Scheduled
+
+# Replaces the GitLab weekly pipeline schedule, deactivated in terraform!247
+# when this repo became GitHub-canonical. The cron matches the schedule
+# terraform derived for it, so the cadence is unchanged by the move.
+
+on:
+  schedule:
+    - cron: '52 12 * * 3'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  renovate:
+    name: Renovate
+    uses: tnoff/github-workflows/.github/workflows/renovate.yml@4389ae80dffba0abcaffe8fb6c15f3683ace1b7d  # renovate-v1.1.10
+    secrets:
+      app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+      app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
+  branch-cleanup:
+    name: Branch cleanup
+    permissions:
+      contents: write
+      pull-requests: read
+    uses: tnoff/github-workflows/.github/workflows/branch-cleanup.yml@adea087c43d56fd13d5b1abf2d5f2ba3e695784d  # branch-cleanup-v1.0.0
+    with:
+      age_days: 30
+      dry_run: false
+
+  # The one place the .tox cache is saved (ci.yml's tox job restores only).
+  # Builds the interpreter environments and runs no tests. Run this workflow
+  # once by hand after merging, or PRs run cold until the next schedule.
+  tox-cache:
+    name: Tox cache warm-up
+    uses: tnoff/github-workflows/.github/workflows/tox.yml@0187ea90447a0943dd20b0ea0483b20c3878e76b  # tox-v1.1.1
+    with:
+      warm_only: true
