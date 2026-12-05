@@ -16,7 +16,8 @@ def store(monkeypatch):
     for name, value in ENV.items():
         monkeypatch.setenv(name, value)
     fake = FakeStore()
-    monkeypatch.setattr(s3_sync, '_session', fake)
+    fake.real_pool = s3_sync._pool  # pylint: disable=protected-access
+    monkeypatch.setattr(s3_sync, '_pool', fake)
     return fake
 
 

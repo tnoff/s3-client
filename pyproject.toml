@@ -10,11 +10,14 @@ authors = [
     {name = "Tyler D. North", email = "me@tyler-north.com"},
 ]
 requires-python = ">=3.13"
+# Exactly the two packages the code imports, pinned, as dappertable pins wcwidth: what the library was
+# tested against is what a consumer gets, and Renovate bumps them here, behind this repo's CI, before a
+# consumer meets them. The cost is that a consumer which declares either itself must keep it equal to
+# this pin, or pip refuses to resolve (discord-bot's discord_core allows aiohttp>=3.9, so that is fine).
+# yarl is not declared: it comes with aiohttp. requests is not a dependency; the sync calls use urllib3.
 dependencies = [
     "aiohttp==3.14.5",
-    "requests==2.34.2",
     "urllib3==2.8.0",
-    "yarl==1.25.1",
 ]
 
 [project.optional-dependencies]
@@ -25,7 +28,6 @@ test = [
     "pylint==4.1.5",
     "pytest-cov==7.1.0",
     "pytest-mock==3.17.0",
-    "requests-mock==1.12.1",
     "bandit==1.9.4",
 ]
 

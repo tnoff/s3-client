@@ -48,7 +48,7 @@ async def _send_async(method: str, bucket: str, key: str, *, #pylint:disable=too
     A connection error or timeout, in `consume` too, retries the whole attempt: `consume` must start
     over cleanly. Anything else it raises propagates at once.
     '''
-    # No overall limit, only per-read ones: a song takes as long as it takes, as with requests.
+    # No overall limit, only per-read ones: a song takes as long as it takes, as with the synchronous calls.
     timeout = aiohttp.ClientTimeout(total=None, sock_connect=config.connect_timeout, sock_read=config.read_timeout)
     failure = None
     async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:

@@ -1,5 +1,5 @@
 '''
-The synchronous calls, sent with requests. Every call takes an optional `config`, read from the
+The synchronous calls, sent with urllib3. Every call takes an optional `config`, read from the
 environment when not given (see config.config_from_env)
 '''
 import base64
@@ -9,8 +9,8 @@ import os
 from pathlib import Path
 from typing import BinaryIO
 
-import requests
-from requests.adapters import HTTPAdapter
+import urllib3
+from urllib3.exceptions import HTTPError
 from urllib3.util.retry import Retry
 
 from s3_client.config import RETRY_STATUSES, S3Config, config_from_env
@@ -27,8 +27,12 @@ logger = logging.getLogger(__name__)
 # Bytes moved between the socket and a file at a time by get_file.
 STREAM_CHUNK_BYTES = 256 * 1024
 
-def _session(config: S3Config) -> requests.Session:
-    session = requests.Session()
+def _pool(config: S3Config) -> urllib3.PoolManager:
+    '''
+    The connection pool one call sends its requests through, with the retries and timeouts of `config`.
+    A retry re-sends the request as it was signed: the signature stays valid because S3 allows 15
+    minutes of clock skew, and a file body is rewound
+    '''
     retry = Retry(
         total=config.max_attempts - 1,
         backoff_factor=config.retry_backoff,
@@ -36,10 +40,7 @@ def _session(config: S3Config) -> requests.Session:
         allowed_methods=frozenset({'GET', 'PUT', 'DELETE', 'HEAD'}),
         raise_on_status=False,
     )
-    adapter = HTTPAdapter(max_retries=retry)
-    session.mount('https://', adapter)
-    session.mount('http://', adapter)
-    return session
+    return urllib3.PoolManager(retries=retry, timeout=urllib3.Timeout(connect=config.connect_timeout, read=config.read_timeout))
 
 def status_error(method: str, bucket: str, key: str, status: int, content: bytes) -> S3RequestError:
     '''
@@ -51,13 +52,14 @@ def status_error(method: str, bucket: str, key: str, status: int, content: bytes
 def s3_request(method: str, bucket: str, key: str = '', *, #pylint:disable=too-many-arguments
                params: list[tuple[str, str]] | None = None, body: bytes | BinaryIO = b'',
                headers: dict[str, str] | None = None, config: S3Config | None = None,
-               payload_hash: str | None = None) -> requests.Response:
+               payload_hash: str | None = None, content_length: int | None = None) -> urllib3.BaseHTTPResponse:
     '''
-    Send one signed request to `<endpoint>/<bucket>/<key>` and return the response.
+    Send one signed request to `<endpoint>/<bucket>/<key>` and return the response, read to the end
+    (`.status`, `.headers`, `.data`).
 
-    `body` is bytes, or an open binary file that requests streams from disk; for a file the caller
-    must pass its SHA-256 as `payload_hash`, since the signature covers it and it cannot be read
-    twice. A retry rewinds the file.
+    `body` is bytes, or an open binary file that is streamed from disk; for a file the caller must pass
+    its SHA-256 as `payload_hash`, since the signature covers it and it cannot be read twice, and its size
+    as `content_length`, since S3 does not take a chunked body. A retry rewinds the file.
 
     Raises S3RequestError when the store cannot be reached or answers with an error status.
     '''
@@ -65,14 +67,15 @@ def s3_request(method: str, bucket: str, key: str = '', *, #pylint:disable=too-m
     if payload_hash is None:
         payload_hash = payload_hash_for(body)
     url, signed = prepare_request(config, method, bucket, key, params, payload_hash, headers)
+    if content_length is not None:
+        signed['Content-Length'] = str(content_length)
     try:
-        with _session(config) as session:
-            response = session.request(method, url, data=body or None, headers=signed,
-                                       timeout=(config.connect_timeout, config.read_timeout))
-    except requests.RequestException as e:
+        with _pool(config) as pool:
+            response = pool.request(method, url, body=body or None, headers=signed)
+    except HTTPError as e:
         raise S3RequestError(f'{method} {bucket}/{key} failed: {e}') from e
-    if response.status_code >= 300:
-        raise status_error(method, bucket, key, response.status_code, response.content)
+    if response.status >= 300:
+        raise status_error(method, bucket, key, response.status, response.data)
     return response
 
 def hash_for_upload(file_path: Path, object_name: str) -> tuple[str, str, int]:
@@ -113,7 +116,7 @@ def upload_file(bucket_name: str, file_path: Path, object_name: str = None, *, #
     with translating('Error uploading file'), file_path.open('rb') as handle:
         s3_request('PUT', bucket_name, object_name, body=handle if size else b'', config=config,
                    headers=write_headers(content_md5=content_md5, if_match=if_match, if_none_match=if_none_match),
-                   payload_hash=payload_hash)
+                   payload_hash=payload_hash, content_length=size)
     return True
 
 def put_bytes(bucket_name: str, object_name: str, data: bytes, *, #pylint:disable=too-many-arguments
@@ -151,8 +154,8 @@ def get_bytes(bucket_name: str, object_name: str, *, config: S3Config | None = N
     '''
     with translating('Error downloading object'):
         response = s3_request('GET', bucket_name, object_name, config=config, headers=range_header(start, end))
-    check_range_honoured(response.status_code, bucket_name, object_name, start, end)
-    return response.content
+    check_range_honoured(response.status, bucket_name, object_name, start, end)
+    return response.data
 
 def check_download(sha, md5, etag: str, object_name: str) -> None:
     '''
@@ -182,20 +185,22 @@ def get_file(bucket_name: str, object_name: str, file_path: Path, *, config: S3C
     # bandit B324: comparing against S3 ETag (MD5 is dictated by S3 protocol), not used for security
     md5 = hashlib.md5(usedforsecurity=False)
     try:
-        with _session(config) as session:
-            with session.request('GET', url, headers=signed, stream=True,
-                                 timeout=(config.connect_timeout, config.read_timeout)) as response:
-                if response.status_code >= 300:
-                    raise status_error('GET', bucket_name, object_name, response.status_code, response.content)
+        with _pool(config) as pool:
+            response = pool.request('GET', url, headers=signed, preload_content=False)
+            try:
+                if response.status >= 300:
+                    raise status_error('GET', bucket_name, object_name, response.status, response.data)
                 with partial.open('wb') as handle:
-                    for chunk in response.iter_content(STREAM_CHUNK_BYTES):
+                    for chunk in response.stream(STREAM_CHUNK_BYTES):
                         handle.write(chunk)
                         sha.update(chunk)
                         md5.update(chunk)
                 check_download(sha, md5, response.headers.get('ETag', ''), object_name)
                 os.replace(partial, file_path)
+            finally:
+                response.release_conn()
         return True
-    except (S3RequestError, requests.RequestException) as e:
+    except (S3RequestError, HTTPError) as e:
         raise ObjectStorageException(f'Error downloading file: {e}') from e
     finally:
         partial.unlink(missing_ok=True)
@@ -208,7 +213,7 @@ def list_objects(bucket_name: str, prefix: str, *, config: S3Config | None = Non
     pager = ListingPager(prefix)
     with translating('Error listing objects', ET.ParseError, TypeError, ValueError):
         while pager.more:
-            pager.add((s3_request('GET', bucket_name, params=pager.params(), config=config)).content)
+            pager.add(s3_request('GET', bucket_name, params=pager.params(), config=config).data)
     return pager.results()
 
 def delete_file(bucket_name: str, object_name: str, *, config: S3Config | None = None) -> bool:

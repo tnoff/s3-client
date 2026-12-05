@@ -6,7 +6,7 @@ from pathlib import Path
 
 import aiohttp
 import pytest
-import requests
+import urllib3
 
 from s3_client import aio as s3_aio, config as s3_config, signing, sync as s3_sync
 from s3_client import (
@@ -124,7 +124,7 @@ def test_config_from_env_overrides_the_tunables():
     assert config.max_attempts == 1
     assert config.retry_backoff == 0.0
     # One attempt means no retries at all.
-    assert s3_sync._session(config).get_adapter('https://example.com').max_retries.total == 0  # pylint: disable=protected-access
+    assert s3_sync._pool(config).connection_pool_kw['retries'].total == 0  # pylint: disable=protected-access
 
 
 def test_config_from_env_treats_an_empty_tunable_as_unset():
@@ -217,7 +217,6 @@ def test_s3_request_uses_path_style_and_encodes_the_key(store):  # pylint: disab
     assert 'Credential=test-key/' in call['headers']['authorization']
     assert '/us-ashburn-1/s3/aws4_request' in call['headers']['authorization']
     assert call['data'] is None
-    assert call['timeout'] == (s3_config.DEFAULT_CONNECT_TIMEOUT, s3_config.DEFAULT_READ_TIMEOUT)
 
 
 def test_s3_request_keeps_an_endpoint_path_and_port(store, monkeypatch):  # pylint: disable=redefined-outer-name
@@ -247,7 +246,7 @@ def test_s3_request_raises_on_an_error_without_a_body(store):  # pylint: disable
 
 
 def test_s3_request_wraps_connection_errors(store):  # pylint: disable=redefined-outer-name
-    store.error = requests.ConnectionError('refused')
+    store.error = urllib3.exceptions.ProtocolError('refused')
     with pytest.raises(S3RequestError, match='refused'):
         s3_request('GET', 'b', 'k')
 
@@ -256,11 +255,14 @@ def test_s3_request_uses_the_configured_timeouts(store, monkeypatch):  # pylint:
     monkeypatch.setenv('S3_CONNECT_TIMEOUT', '2.5')
     monkeypatch.setenv('S3_READ_TIMEOUT', '60')
     s3_request('GET', 'b', 'k')
-    assert store.calls[0]['timeout'] == (2.5, 60.0)
+    assert (store.config.connect_timeout, store.config.read_timeout) == (2.5, 60.0)
+    # and that is what the pool is built with
+    timeout = store.real_pool(store.config).connection_pool_kw['timeout']
+    assert (timeout.connect_timeout, timeout.read_timeout) == (2.5, 60.0)
 
 
 def test_session_retries_transient_failures():
-    retry = s3_sync._session(config_from_env(ENV)).get_adapter('https://example.com').max_retries  # pylint: disable=protected-access
+    retry = s3_sync._pool(config_from_env(ENV)).connection_pool_kw['retries']  # pylint: disable=protected-access
     assert retry.total == s3_config.DEFAULT_MAX_ATTEMPTS - 1
     assert retry.backoff_factor == s3_config.DEFAULT_RETRY_BACKOFF
     assert 503 in retry.status_forcelist

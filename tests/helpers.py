@@ -1,7 +1,8 @@
 import hashlib
+import io
 from datetime import datetime, timezone
 
-import requests
+import urllib3
 from aiohttp import web
 
 from s3_client import aio as s3_aio, digest as s3_digest, sync as s3_sync
@@ -23,17 +24,13 @@ ENV = {
 }
 
 
-def make_response(status: int = 200, content: bytes = b'', headers: dict | None = None) -> requests.Response:
-    response = requests.Response()
-    response.status_code = status
-    response._content = content  # pylint: disable=protected-access
-    response.headers.update(headers or {})
-    return response
+def make_response(status: int = 200, content: bytes = b'', headers: dict | None = None) -> urllib3.HTTPResponse:
+    return urllib3.HTTPResponse(body=io.BytesIO(content), status=status, headers=headers or {}, preload_content=False)
 
 
 class FakeStore:
     '''
-    Stands in for the HTTP session: records each request and answers from a queue.
+    Stands in for the connection pool: records each request and answers from a queue.
     '''
     def __init__(self):
         self.calls = []
@@ -50,14 +47,17 @@ class FakeStore:
     def __exit__(self, *_):
         return False
 
-    def request(self, method, url, data=None, headers=None, timeout=None):
-        if hasattr(data, 'read'):
+    def request(self, method, url, body=None, headers=None, preload_content=True):
+        if hasattr(body, 'read'):
             # A streamed file: take its bytes now, the caller closes it once the call returns.
-            data = data.read()
-        self.calls.append({'method': method, 'url': url, 'data': data, 'headers': headers, 'timeout': timeout})
+            body = body.read()
+        self.calls.append({'method': method, 'url': url, 'data': body, 'headers': headers})
         if self.error:
             raise self.error
-        return self.responses.pop(0) if self.responses else make_response()
+        response = self.responses.pop(0) if self.responses else make_response()
+        if preload_content:
+            _ = response.data  # reads and keeps the body, as a preloaded response does
+        return response
 
 
 class FakeServer:

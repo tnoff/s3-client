@@ -48,6 +48,20 @@ async def test_keys_are_encoded_as_signed(server, variant, key, path):  # pylint
     assert [c['path'] for c in server.calls] == [path, path]
     assert not server.bad_signatures
 
+@pytest.mark.parametrize('key', ['a/../b', 'a/./b', '..', './a'])
+@pytest.mark.asyncio
+async def test_a_key_with_a_dot_segment_is_refused(server, variant, key):  # pylint: disable=redefined-outer-name
+    with pytest.raises(ObjectStorageException, match='segment'):
+        await call(variant, 'put_bytes', 'bucket', key, b'x')
+    assert not server.calls
+
+@pytest.mark.parametrize('key', ['x//y', 'trail/', 'a.b/c..d', '.hidden', '...'])
+@pytest.mark.asyncio
+async def test_odd_but_plain_keys_are_sent_as_they_are(server, variant, key):  # pylint: disable=redefined-outer-name
+    await call(variant, 'put_bytes', 'bucket', key, b'x')
+    assert server.calls[0]['path'] == f'/bucket/{key}'
+    assert not server.bad_signatures
+
 @pytest.mark.asyncio
 async def test_head_object_reads_the_headers(server, variant):  # pylint: disable=redefined-outer-name
     server.answers.append((200, b'', {'Content-Length': '1234', 'ETag': '"abc123"',
