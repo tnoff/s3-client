@@ -1,7 +1,7 @@
 # s3-client
 
-A small S3 client for S3-compatible object stores (Oracle Object Storage's S3 API, rclone's
-`serve s3`, MinIO), with a synchronous API (requests) and an asyncio one (aiohttp). Requests are signed
+A small S3 client for S3-compatible object stores (Oracle Object Storage's S3 API, the
+`rclone serve s3` gateway, MinIO), with a synchronous API (requests) and an asyncio one (aiohttp). Requests are signed
 with AWS Signature Version 4 by this library, path-style addressing only.
 
 It exists in place of boto3 because boto3 tracks AWS's defaults, and when those change (the CRC32
