@@ -47,6 +47,3 @@ asyncio_mode = "strict"
 asyncio_default_fixture_loop_scope = "function"
 python_files = ["tests/test_*.py"]
 filterwarnings = ["error"]
-
-[tool.coverage.report]
-exclude_also = ["if TYPE_CHECKING:"]

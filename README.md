@@ -21,8 +21,7 @@ the `async` extra:
 s3-client[async] @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.3.0.tar.gz
 ```
 
-Without the extra, `import s3_client` still works and the asyncio names (`upload_file_async` and the rest) raise an
-`ImportError` that says to install it.
+Without the extra, `import s3_client` still works; `import s3_client.aio` raises an `ImportError` that says to install it.
 
 ## Configuration
 
@@ -44,7 +43,7 @@ There is no instance role lookup, and only the credentials file is read, not `~/
 
 ## Calls
 
-Every call exists twice: `name(...)` is synchronous, `name_async(...)` is for the event loop. Both take
+Every call exists twice: `name(...)` is synchronous and comes from `s3_client`, `name_async(...)` is for the event loop and comes from `s3_client.aio` (`from s3_client.aio import upload_file_async`). Both take
 `config=` and raise `ObjectStorageException` (or a subclass) on failure.
 
 | Call | |
