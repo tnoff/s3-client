@@ -8,6 +8,13 @@ from s3_client import sync as s3_sync
 from tests.helpers import CONFIG_FOR_SERVER, ENV, FakeServer, FakeStore
 
 
+@pytest.fixture(autouse=True)
+def no_proxy_env(monkeypatch):
+    for name in ('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY'):
+        monkeypatch.delenv(name, raising=False)
+        monkeypatch.delenv(name.lower(), raising=False)
+
+
 @pytest.fixture
 def store(monkeypatch):
     for name in ('AWS_ENDPOINT_URL', 'AWS_SESSION_TOKEN', 'AWS_DEFAULT_REGION', 'AWS_MAX_ATTEMPTS',

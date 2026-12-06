@@ -73,4 +73,4 @@ it was signed. Pass the key as you mean it, not percent-encoded. A key with a `.
 
 ### Proxies
 
-The asyncio calls honour `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`; the synchronous ones do not.
+Both forms honour `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` (either case): the proxy for the endpoint's scheme is used unless `NO_PROXY` matches its host. Credentials in the proxy URL are sent as basic proxy authentication.

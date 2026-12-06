@@ -8,9 +8,12 @@ import logging
 import os
 from pathlib import Path
 from typing import BinaryIO
+from urllib.parse import unquote, urlsplit, urlunsplit
+from urllib.request import getproxies, proxy_bypass
 
 import urllib3
 from urllib3.exceptions import HTTPError
+from urllib3.util import make_headers
 from urllib3.util.retry import Retry
 
 from s3_client.config import RETRY_STATUSES, S3Config, config_from_env
@@ -27,9 +30,29 @@ logger = logging.getLogger(__name__)
 # Bytes moved between the socket and a file at a time by get_file.
 STREAM_CHUNK_BYTES = 256 * 1024
 
+def _proxy_for(endpoint: str) -> tuple[str, dict[str, str]] | None:
+    '''
+    The proxy URL and headers to reach `endpoint` through, from `HTTP_PROXY`, `HTTPS_PROXY` and
+    `NO_PROXY` (either case), or None to connect directly. This is what aiohttp's `trust_env` does for
+    the asyncio calls. Credentials in the proxy URL become a Proxy-Authorization header, since urllib3
+    does not read them from the URL
+    '''
+    parts = urlsplit(endpoint)
+    proxy = getproxies().get(parts.scheme)
+    if not proxy or proxy_bypass(parts.hostname or ''):
+        return None
+    proxy_parts = urlsplit(proxy if '//' in proxy else f'//{proxy}', scheme='http')
+    headers = {}
+    if proxy_parts.username:
+        credentials = f'{unquote(proxy_parts.username)}:{unquote(proxy_parts.password or "")}'
+        headers = make_headers(proxy_basic_auth=credentials)
+    host = proxy_parts.netloc.rpartition('@')[2]
+    return urlunsplit((proxy_parts.scheme, host, '', '', '')), headers
+
 def _pool(config: S3Config) -> urllib3.PoolManager:
     '''
-    The connection pool one call sends its requests through, with the retries and timeouts of `config`.
+    The connection pool one call sends its requests through, with the retries and timeouts of `config`,
+    going through the proxy the environment names for the endpoint, if any.
     A retry re-sends the request as it was signed: the signature stays valid because S3 allows 15
     minutes of clock skew, and a file body is rewound
     '''
@@ -40,7 +63,11 @@ def _pool(config: S3Config) -> urllib3.PoolManager:
         allowed_methods=frozenset({'GET', 'PUT', 'DELETE', 'HEAD'}),
         raise_on_status=False,
     )
-    return urllib3.PoolManager(retries=retry, timeout=urllib3.Timeout(connect=config.connect_timeout, read=config.read_timeout))
+    timeout = urllib3.Timeout(connect=config.connect_timeout, read=config.read_timeout)
+    proxy = _proxy_for(config.endpoint)
+    if proxy is None:
+        return urllib3.PoolManager(retries=retry, timeout=timeout)
+    return urllib3.ProxyManager(proxy[0], proxy_headers=proxy[1], retries=retry, timeout=timeout)
 
 def status_error(method: str, bucket: str, key: str, status: int, content: bytes) -> S3RequestError:
     '''
