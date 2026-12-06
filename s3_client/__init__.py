@@ -1,6 +1,6 @@
 '''
 A small S3 client for S3-compatible object stores (Oracle Object Storage's S3 API, MinIO, rclone's
-`serve s3`), signed with AWS Signature Version 4 and sent with requests (synchronous) or aiohttp
+`serve s3`), signed with AWS Signature Version 4 and sent with urllib3 (synchronous) or aiohttp
 (asyncio). See the README.
 
 Written in place of boto3 because boto3 tracks AWS's defaults, and when those change (the CRC32

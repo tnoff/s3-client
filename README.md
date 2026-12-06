@@ -1,7 +1,7 @@
 # s3-client
 
 A small S3 client for S3-compatible object stores (Oracle Object Storage's S3 API, the
-`rclone serve s3` gateway, MinIO), with a synchronous API (requests) and an asyncio one (aiohttp). Requests are signed
+`rclone serve s3` gateway, MinIO), with a synchronous API (urllib3) and an asyncio one (aiohttp). Requests are signed
 with AWS Signature Version 4 by this library, path-style addressing only.
 
 It exists in place of boto3 because boto3 tracks AWS's defaults, and when those change (the CRC32
@@ -69,4 +69,8 @@ which only warns, since a multipart ETag is not an MD5.
 ### Keys
 
 Keys are encoded for you: spaces, `&`, `+`, `%`, `=` and unicode all work, and the URL is sent exactly as
-it was signed. Pass the key as you mean it, not percent-encoded.
+it was signed. Pass the key as you mean it, not percent-encoded. A key with a `.` or `..` segment (`a/../b`) is refused, because an HTTP client would resolve it into a different key than the one signed; `x//y` and `a/` are fine.
+
+### Proxies
+
+The asyncio calls honour `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`; the synchronous ones do not.

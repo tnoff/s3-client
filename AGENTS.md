@@ -24,7 +24,7 @@ The package is `s3_client/`. Public names are re-exported from `__init__.py`; th
 | `digest.py` | digests embedded in keys |
 | `info.py` | `ObjectInfo`, and the headers for ranges and conditional writes |
 | `xmlparse.py` | reading the store's XML (errors, listings) |
-| `sync.py` | the calls, sent with requests |
+| `sync.py` | the calls, sent with urllib3 |
 | `aio.py` | the same calls, sent with aiohttp |
 
 ## Rules that are easy to break
@@ -35,12 +35,14 @@ The package is `s3_client/`. Public names are re-exported from `__init__.py`; th
 - **No pylint suppressions for `duplicate-code`.** If the two forms look alike, move what they share.
 - **Signing covers every header you send.** `prepare_request` signs the headers it is given, so `Range`,
   `If-Match`, `Content-MD5` and the rest go through its `headers` argument, never added afterwards.
-- **The URL is sent exactly as signed** (`encoded=True` for yarl, an already encoded string for requests).
+- **The URL is sent exactly as signed** (`encoded=True` for yarl, an already encoded string for urllib3, which leaves `%XX` alone but resolves `.` and `..` segments, which is why `prepare_request` refuses keys that have them).
   `tests/test_calls.py::test_keys_are_encoded_as_signed` covers spaces, `&`, `+`, `%`, `=` and unicode.
 - **Retries re-sign.** Each attempt builds its request afresh so the timestamp is current. A 412 is not retried.
 - **Conditional writes are only as atomic as the store.** Behind rclone's `serve s3` `If-None-Match: *` is not
   atomic. Say so wherever it is relied on; do not build a lock on it.
 - **boto3 is not a dependency, and must not become one.** That is the point of the library.
+- **Runtime dependencies are two, pinned exactly: `urllib3` (sync) and `aiohttp` (async).** `yarl` comes with aiohttp and is not declared. Pinning them here is deliberate (what the library is tested against is what a consumer gets, and Renovate bumps them behind this repo's CI), and the cost is that a consumer which declares either one itself must keep it equal to this pin or have a range that includes it; check that before bumping a pin. The test extras are pinned as usual. Do not add `requests`: the sync transport is urllib3 on purpose, so a sync-only consumer is not made to carry it.
+- **The synchronous calls do not read `HTTP_PROXY` / `NO_PROXY`** (the asyncio ones do, through aiohttp's `trust_env`). `requests` used to; nothing here sets a proxy, and a consumer that needs one for S3 should say so.
 - `S3Response`, `ObjectInfo`, `S3Config` are the only types callers hold; the rest of `info.py` is internal.
 
 ## Tests

@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from urllib.parse import quote, urlsplit
 
 from s3_client.config import S3Config
+from s3_client.errors import ObjectStorageException
 
 SIGNING_ALGORITHM = 'AWS4-HMAC-SHA256'
 EMPTY_PAYLOAD_HASH = hashlib.sha256(b'').hexdigest()
@@ -75,7 +76,7 @@ def sign_headers(config: S3Config, method: str, host: str, canonical_uri: str, q
         f'{SIGNING_ALGORITHM} Credential={config.access_key_id}/{scope}, '
         f'SignedHeaders={signed_header_names}, Signature={signature}'
     )
-    # requests sets Host from the URL itself, to the same value.
+    # The HTTP client sets Host from the URL itself, to the same value.
     del signed['host']
     return signed
 
@@ -85,7 +86,12 @@ def prepare_request(config: S3Config, method: str, bucket: str, key: str,
     '''
     The URL and the signed headers for one request. Signed afresh on every call, so a retry carries a
     current timestamp.
+
+    A key with a `.` or `..` segment (`a/../b`) is refused: HTTP clients resolve those before sending, so
+    the request would go to a different key than the one that was signed.
     '''
+    if {'.', '..'} & set(key.split('/')):
+        raise ObjectStorageException(f'Key {key!r} has a "." or ".." segment, which an HTTP client would resolve into another key')
     endpoint = urlsplit(config.endpoint)
     canonical_uri = endpoint.path.rstrip('/') + '/' + _uri_encode(bucket)
     if key:
@@ -93,7 +99,7 @@ def prepare_request(config: S3Config, method: str, bucket: str, key: str,
     query = canonical_query(params or [])
     signed = sign_headers(config, method, endpoint.netloc, canonical_uri, query,
                           headers or {}, payload_hash, datetime.now(timezone.utc))
-    # The URL goes out already encoded, so it is sent exactly as signed: requests leaves %XX escapes
+    # The URL goes out already encoded, so it is sent exactly as signed: urllib3 leaves %XX escapes
     # and unreserved characters alone, and the encoding above produces nothing else.
     return f'{endpoint.scheme}://{endpoint.netloc}{canonical_uri}' + (f'?{query}' if query else ''), signed
 
