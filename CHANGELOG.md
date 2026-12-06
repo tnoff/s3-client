@@ -4,6 +4,12 @@ All notable changes to s3-client will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.2.0] - 2026-12-06
+
+### Changed
+
+- The synchronous calls are now sent with urllib3 instead of requests, and the runtime dependencies are reduced to the two the code imports, `urllib3==2.8.0` and `aiohttp==3.14.5` (`requests` and `yarl` are no longer declared; yarl comes with aiohttp), so a sync-only consumer no longer has to install requests. `s3_request` now returns a urllib3 response (`.status`, `.headers`, `.data`), the synchronous calls no longer read `HTTP_PROXY` or `NO_PROXY`, and a key with a `.` or `..` segment is refused on both transports, since an HTTP client would resolve it into a different key than the one signed.
+
 ## [0.1.0] - 2026-12-05
 
 ### Changed
