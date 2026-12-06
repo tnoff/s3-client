@@ -42,7 +42,7 @@ The package is `s3_client/`. Public names are re-exported from `__init__.py`; th
   atomic. Say so wherever it is relied on; do not build a lock on it.
 - **boto3 is not a dependency, and must not become one.** That is the point of the library.
 - **Runtime dependencies are two, pinned exactly: `urllib3` (sync) and `aiohttp` (async).** `yarl` comes with aiohttp and is not declared. Pinning them here is deliberate (what the library is tested against is what a consumer gets, and Renovate bumps them behind this repo's CI), and the cost is that a consumer which declares either one itself must keep it equal to this pin or have a range that includes it; check that before bumping a pin. The test extras are pinned as usual. Do not add `requests`: the sync transport is urllib3 on purpose, so a sync-only consumer is not made to carry it.
-- **The synchronous calls do not read `HTTP_PROXY` / `NO_PROXY`** (the asyncio ones do, through aiohttp's `trust_env`). `requests` used to; nothing here sets a proxy, and a consumer that needs one for S3 should say so.
+- **Both forms honour `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`.** The asyncio ones through aiohttp's `trust_env`, the synchronous ones through `_proxy_for` (stdlib `getproxies` / `proxy_bypass`, then `urllib3.ProxyManager`). Keep the two in agreement.
 - `S3Response`, `ObjectInfo`, `S3Config` are the only types callers hold; the rest of `info.py` is internal.
 
 ## Tests
