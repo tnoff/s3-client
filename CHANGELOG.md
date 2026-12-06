@@ -4,6 +4,12 @@ All notable changes to s3-client will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.2.1] - 2026-12-06
+
+### Changed
+
+- The synchronous calls honour `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` again (either case), as the asyncio calls do: they go through the proxy the environment names for the endpoint unless `NO_PROXY` matches its host, and credentials in the proxy URL are sent as basic proxy authentication. This restores what 0.2.0 dropped when requests was replaced.
+
 ## [0.2.0] - 2026-12-06
 
 ### Changed

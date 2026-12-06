@@ -1,1 +1,0 @@
-The synchronous calls honour `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` again (either case), as the asyncio calls do: they go through the proxy the environment names for the endpoint unless `NO_PROXY` matches its host, and credentials in the proxy URL are sent as basic proxy authentication. This restores what 0.2.0 dropped when requests was replaced.
