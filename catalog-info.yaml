@@ -3,12 +3,11 @@
 # tnoff-backstage App can see, so adding this file is the whole of onboarding.
 # Nothing needs registering by hand, and it appears on the next 3h sweep.
 #
-# No annotations, deliberately. github.com/project-slug is DERIVED: the portal
-# registers AnnotateScmSlugEntityProcessor, which reads the slug off the location
-# this file was fetched from, so writing one here would duplicate something that
-# cannot go stale. The rest -- backstage.io/techdocs-ref, the kubernetes
-# selectors, the grafana selectors -- each assert that a target EXISTS, and none
-# of those targets do yet. They arrive with the plugins that read them.
+# github.com/project-slug is DERIVED: the portal registers AnnotateScmSlugEntityProcessor,
+# which reads the slug off the location this file was fetched from, so writing one here
+# would duplicate something that cannot go stale. techdocs-ref is set below now that
+# mkdocs.yml + docs/ exist; the kubernetes / grafana selectors each assert a target that
+# does not exist for a library, so they stay out.
 apiVersion: backstage.io/v1alpha1
 kind: Component
 metadata:
@@ -17,6 +16,8 @@ metadata:
     Small SigV4 S3 client for S3-compatible stores (Oracle Object Storage, rclone serve s3),
     with synchronous and asyncio APIs. Shared by discord-bot and hathor. Pip-installable
     library with no runtime of its own.
+  annotations:
+    backstage.io/techdocs-ref: dir:.
 spec:
   type: library
   owner: group:default/admin
