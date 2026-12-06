@@ -76,7 +76,7 @@ jobs:
     if: needs.metadata.outputs.only != 'true'
     uses: tnoff/github-workflows/.github/workflows/spellcheck.yml@adea087c43d56fd13d5b1abf2d5f2ba3e695784d  # spellcheck-v1.0.0
 
-  # No system libraries are needed: aiohttp and requests ship wheels.
+  # No system libraries are needed: aiohttp and urllib3 ship wheels.
   tox:
     name: Tox
     needs: metadata

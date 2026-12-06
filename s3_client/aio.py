@@ -12,8 +12,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import AsyncIterator, Awaitable, Callable, Mapping, TypeVar
 
-import aiohttp
-from yarl import URL
+try:
+    import aiohttp
+    from yarl import URL
+except ImportError as e:  # the `async` extra is not installed
+    raise ImportError('the asyncio calls need aiohttp: install s3-client[async]') from e
 
 from s3_client.config import RETRY_STATUSES, S3Config, config_from_env
 from s3_client.errors import S3RequestError, translating
