@@ -4,6 +4,12 @@ All notable changes to s3-client will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.3.0] - 2026-12-06
+
+### Changed
+
+- The asyncio calls now need the `async` extra: `s3-client` itself depends only on `urllib3==2.8.0`, and `s3-client[async]` adds `aiohttp==3.14.5`, so a consumer that only makes synchronous calls no longer installs aiohttp. The asyncio calls (`upload_file_async` and the rest, and `S3Response`) are no longer re-exported from `s3_client`: import them from `s3_client.aio`, which raises an `ImportError` that says to install `s3-client[async]` when aiohttp is missing. A consumer that uses them must change its requirement to `s3-client[async]` and its imports to `s3_client.aio`.
+
 ## [0.2.1] - 2026-12-06
 
 ### Changed
