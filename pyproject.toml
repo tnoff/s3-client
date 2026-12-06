@@ -10,18 +10,23 @@ authors = [
     {name = "Tyler D. North", email = "me@tyler-north.com"},
 ]
 requires-python = ">=3.13"
-# Exactly the two packages the code imports, pinned, as dappertable pins wcwidth: what the library was
-# tested against is what a consumer gets, and Renovate bumps them here, behind this repo's CI, before a
-# consumer meets them. The cost is that a consumer which declares either itself must keep it equal to
-# this pin, or pip refuses to resolve (discord-bot's discord_core allows aiohttp>=3.9, so that is fine).
-# yarl is not declared: it comes with aiohttp. requests is not a dependency; the sync calls use urllib3.
+# Only what the synchronous calls import, pinned, as dappertable pins wcwidth: what the library was tested
+# against is what a consumer gets, and Renovate bumps it here, behind this repo's CI, before a consumer
+# meets it. The cost is that a consumer which declares urllib3 itself must keep it equal to this pin, or pip
+# refuses to resolve. requests is not a dependency; the sync calls use urllib3.
 dependencies = [
-    "aiohttp==3.14.5",
     "urllib3==2.8.0",
 ]
 
 [project.optional-dependencies]
+# The asyncio calls. Pinned exactly for the same reason as urllib3; a consumer that declares aiohttp itself
+# must keep it equal to this pin or have a range that includes it. yarl is not declared: it comes with
+# aiohttp. A consumer that only makes synchronous calls leaves this extra out and never installs aiohttp.
+async = [
+    "aiohttp==3.14.5",
+]
 test = [
+    "s3-client[async]",
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
     "tox==4.67.20",

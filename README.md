@@ -11,8 +11,17 @@ release for every project that uses it. The calls here have not changed in years
 Install it from a release tag; it is not published to PyPI:
 
 ```
-s3-client @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.1.0.tar.gz
+s3-client @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.3.0.tar.gz
 ```
+
+That installs the synchronous calls, whose only dependency is urllib3. The asyncio calls need aiohttp, which is
+the `async` extra:
+
+```
+s3-client[async] @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.3.0.tar.gz
+```
+
+Without the extra, `import s3_client` still works; `import s3_client.aio` raises an `ImportError` that says to install it.
 
 ## Configuration
 
@@ -34,7 +43,7 @@ There is no instance role lookup, and only the credentials file is read, not `~/
 
 ## Calls
 
-Every call exists twice: `name(...)` is synchronous, `name_async(...)` is for the event loop. Both take
+Every call exists twice: `name(...)` is synchronous and comes from `s3_client`, `name_async(...)` is for the event loop and comes from `s3_client.aio` (`from s3_client.aio import upload_file_async`). Both take
 `config=` and raise `ObjectStorageException` (or a subclass) on failure.
 
 | Call | |

@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import pytest
 
 import s3_client
+from s3_client import aio as s3_aio
 from s3_client import (
     ObjectDigestMismatch, ObjectInfo, ObjectStorageException, PreconditionFailed,
     config_from_env, content_digest, key_with_digest,
@@ -23,7 +24,7 @@ def variant_fixture(request):
 
 async def call(variant, name, *args, **kwargs):
     if variant == 'async':
-        return await getattr(s3_client, f'{name}_async')(*args, **kwargs)
+        return await getattr(s3_aio, f'{name}_async')(*args, **kwargs)
     return await asyncio.to_thread(getattr(s3_client, name), *args, **kwargs)
 
 LISTING = b'''<?xml version="1.0" encoding="UTF-8"?>

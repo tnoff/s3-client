@@ -13,8 +13,8 @@ from s3_client import (
     upload_file, ObjectDigestMismatch, ObjectStorageException, S3Config, S3RequestError,
     config_from_env, content_digest, file_digest, key_digest, key_with_digest,
     s3_request,
-    delete_file_async, get_file_async, list_objects_async, s3_request_async, upload_file_async,
 )
+from s3_client.aio import delete_file_async, get_file_async, list_objects_async, s3_request_async, upload_file_async
 
 from s3_client.signing import EMPTY_PAYLOAD_HASH, canonical_query, sign_headers
 from tests.helpers import ENV, make_response, patch_everywhere
