@@ -4,6 +4,12 @@ All notable changes to s3-client will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.4.1] - 2026-12-09
+
+### Changed
+
+- Moved the parts of a call that are specific to S3 (building and signing a request, reading an error answer and a listing, and what an ETag means for a download check) behind a `Protocol` interface in the new `s3_client.protocol` module, with `S3Protocol` as its only implementation, so another store can be added without changing the synchronous and asyncio calls. Nothing changes for callers of the public functions. `s3_client.sync.status_error` and `check_download` now take the protocol as their first argument; they are not part of the public API.
+
 ## [0.4.0] - 2026-12-09
 
 ### Changed
