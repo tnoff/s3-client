@@ -15,20 +15,36 @@ release for every project that uses it. The calls here have not changed in years
 Install it from a release tag; it is not published to PyPI:
 
 ```
-s3-client @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.3.0.tar.gz
+s3-client @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.5.0.tar.gz
 ```
 
 That installs the synchronous calls, whose only dependency is urllib3. The asyncio calls need aiohttp, which is
 the `async` extra:
 
 ```
-s3-client[async] @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.3.0.tar.gz
+s3-client[async] @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.5.0.tar.gz
 ```
 
 Without the extra, `import s3_client` still works; `import s3_client.aio` raises an `ImportError` that says to install it.
 
-Oracle's native API signs with RSA, which needs cryptography, the `oci` extra (`s3-client[async,oci]` for both). Without
-it everything else works, and using an `OciConfig` raises an error that says to install it.
+### Installing for Oracle's native API
+
+Oracle's native API signs with RSA, which needs cryptography: the `oci` extra. Install it on its own, or with the
+asyncio calls:
+
+```
+s3-client[oci] @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.5.0.tar.gz
+s3-client[async,oci] @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.5.0.tar.gz
+```
+
+Those are the lines for `requirements.txt` or a project's `dependencies`. As a command:
+
+```
+pip install "s3-client[async,oci] @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.5.0.tar.gz"
+```
+
+The extra arrived in v0.5.0. Without it everything else works, and using an `OciConfig` raises an error that says to
+install it. Then pick the backend with `S3_BACKEND=oci` (see Configuration below).
 
 ## Configuration
 
