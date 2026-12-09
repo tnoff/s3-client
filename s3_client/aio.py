@@ -23,9 +23,10 @@ from s3_client.errors import S3RequestError, translating
 from s3_client.info import (
     ObjectInfo, check_range_honoured, head_failure, object_info, range_header, write_headers,
 )
-from s3_client.signing import EMPTY_PAYLOAD_HASH, prepare_request, payload_hash_for
+from s3_client.protocol import protocol_for
+from s3_client.signing import EMPTY_PAYLOAD_HASH, payload_hash_for
 from s3_client.sync import STREAM_CHUNK_BYTES, check_download, hash_for_upload, status_error
-from s3_client.xmlparse import ET, ListingPager
+from s3_client.xmlparse import ET
 
 @dataclass(frozen=True)
 class S3Response:
@@ -53,12 +54,13 @@ async def _send_async(method: str, bucket: str, key: str, *, #pylint:disable=too
     '''
     # No overall limit, only per-read ones: a song takes as long as it takes, as with the synchronous calls.
     timeout = aiohttp.ClientTimeout(total=None, sock_connect=config.connect_timeout, sock_read=config.read_timeout)
+    protocol = protocol_for(config)
     failure = None
     async with aiohttp.ClientSession(timeout=timeout, trust_env=True) as session:
         for attempt in range(config.max_attempts):
             if attempt:
                 await asyncio.sleep(config.retry_backoff * 2 ** (attempt - 1))
-            url, signed = prepare_request(config, method, bucket, key, params, payload_hash, headers)
+            url, signed = protocol.prepare_request(method, bucket, key, params, payload_hash, headers)
             if content_length is not None:
                 signed['Content-Length'] = str(content_length)
             try:
@@ -71,7 +73,7 @@ async def _send_async(method: str, bucket: str, key: str, *, #pylint:disable=too
                 failure = S3RequestError(f'{method} {bucket}/{key} failed: {e}')
                 failure.__cause__ = e
                 continue
-            failure = status_error(method, bucket, key, result.status, result.content, result.headers)
+            failure = status_error(protocol, method, bucket, key, result.status, result.content, result.headers)
             if result.status not in RETRY_STATUSES:
                 break
     raise failure
@@ -178,6 +180,8 @@ async def get_file_async(bucket_name: str, object_name: str, file_path: Path, *,
     a chunk at a time, and replaces the destination only once it has passed the same checks the
     synchronous call makes; a failed or mismatched download leaves nothing behind.
     '''
+    config = config or config_from_env()
+    protocol = protocol_for(config)
     file_path = Path(file_path) # Double check its a path
     partial = file_path.with_name(file_path.name + '.s3part')
 
@@ -191,7 +195,7 @@ async def get_file_async(bucket_name: str, object_name: str, file_path: Path, *,
             async for chunk in response.content.iter_chunked(STREAM_CHUNK_BYTES):
                 await asyncio.to_thread(_write_chunk, handle, chunk, sha, md5)
             await asyncio.to_thread(handle.close)
-            check_download(sha, md5, response.headers.get('ETag', ''), object_name)
+            check_download(protocol, sha, md5, response.headers.get('ETag', ''), object_name)
             await asyncio.to_thread(os.replace, partial, file_path)
         except BaseException:
             await asyncio.to_thread(handle.close)
@@ -200,7 +204,7 @@ async def get_file_async(bucket_name: str, object_name: str, file_path: Path, *,
         return True
     with translating('Error downloading file'):
         return await _send_async('GET', bucket_name, object_name, params=None, payload_hash=EMPTY_PAYLOAD_HASH,
-                                 headers=None, config=config or config_from_env(), make_body=lambda: None,
+                                 headers=None, config=config, make_body=lambda: None,
                                  content_length=None, consume=stream_to_file)
 
 async def list_objects_async(bucket_name: str, prefix: str, *, config: S3Config | None = None) -> list[dict]:
@@ -208,7 +212,8 @@ async def list_objects_async(bucket_name: str, prefix: str, *, config: S3Config 
     List objects in an S3 bucket with the given prefix, sorted by last_modified descending.
     Returns [{'key', 'last_modified', 'size', 'etag'}] or [] if no objects found.
     '''
-    pager = ListingPager(prefix)
+    config = config or config_from_env()
+    pager = protocol_for(config).listing(prefix)
     with translating('Error listing objects', ET.ParseError, TypeError, ValueError):
         while pager.more:
             pager.add((await s3_request_async('GET', bucket_name, params=pager.params(), config=config)).content)

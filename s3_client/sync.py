@@ -23,8 +23,9 @@ from s3_client.errors import ObjectDigestMismatch, ObjectStorageException, S3Req
 from s3_client.info import (
     ObjectInfo, check_range_honoured, head_failure, object_info, range_header, write_headers,
 )
-from s3_client.signing import EMPTY_PAYLOAD_HASH, prepare_request, payload_hash_for
-from s3_client.xmlparse import ET, ListingPager, error_fields
+from s3_client.protocol import Protocol, protocol_for
+from s3_client.signing import EMPTY_PAYLOAD_HASH, payload_hash_for
+from s3_client.xmlparse import ET
 
 logger = logging.getLogger(__name__)
 
@@ -70,13 +71,13 @@ def _pool(config: S3Config) -> urllib3.PoolManager:
         return urllib3.PoolManager(retries=retry, timeout=timeout)
     return urllib3.ProxyManager(proxy[0], proxy_headers=proxy[1], retries=retry, timeout=timeout)
 
-def status_error(method: str, bucket: str, key: str, status: int, content: bytes,
+def status_error(protocol: Protocol, method: str, bucket: str, key: str, status: int, content: bytes, #pylint:disable=too-many-arguments,too-many-positional-arguments
                  headers: Mapping[str, str] | None = None) -> S3RequestError:
     '''
     The error for an answer with a failing status: its code and message in the text, with the request id,
     a body excerpt and a few headers kept on the exception to match against the store's own logs
     '''
-    fields = error_fields(content)
+    fields = protocol.error_fields(content)
     body = body_excerpt(content)
     text = f'{method} {bucket}/{key} returned {status} {fields["code"] or ""}'.rstrip()
     if fields['message']:
@@ -101,7 +102,8 @@ def s3_request(method: str, bucket: str, key: str = '', *, #pylint:disable=too-m
     config = config or config_from_env()
     if payload_hash is None:
         payload_hash = payload_hash_for(body)
-    url, signed = prepare_request(config, method, bucket, key, params, payload_hash, headers)
+    protocol = protocol_for(config)
+    url, signed = protocol.prepare_request(method, bucket, key, params, payload_hash, headers)
     if content_length is not None:
         signed['Content-Length'] = str(content_length)
     try:
@@ -110,7 +112,7 @@ def s3_request(method: str, bucket: str, key: str = '', *, #pylint:disable=too-m
     except HTTPError as e:
         raise S3RequestError(f'{method} {bucket}/{key} failed: {e}') from e
     if response.status >= 300:
-        raise status_error(method, bucket, key, response.status, response.data, response.headers)
+        raise status_error(protocol, method, bucket, key, response.status, response.data, response.headers)
     return response
 
 def hash_for_upload(file_path: Path, object_name: str) -> tuple[str, str, int]:
@@ -192,14 +194,14 @@ def get_bytes(bucket_name: str, object_name: str, *, config: S3Config | None = N
     check_range_honoured(response.status, bucket_name, object_name, start, end)
     return response.data
 
-def check_download(sha, md5, etag: str, object_name: str) -> None:
+def check_download(protocol: Protocol, sha, md5, etag: str, object_name: str) -> None:
     '''
     The checks made on a downloaded object: the ETag (a mismatch only warns) and the key's digest.
     '''
     computed_md5 = md5.hexdigest()
-    etag = etag.strip('"')
-    if etag and '-' not in etag and etag != computed_md5:
-        logger.warning('S3 checksum mismatch: etag=%s computed=%s key=%s', etag, computed_md5, object_name)
+    expected_md5 = protocol.md5_of_etag(etag)
+    if expected_md5 is not None and expected_md5 != computed_md5:
+        logger.warning('S3 checksum mismatch: etag=%s computed=%s key=%s', expected_md5, computed_md5, object_name)
     expected = key_digest(object_name)
     if expected is not None and sha.hexdigest()[:DIGEST_LENGTH] != expected:
         raise ObjectDigestMismatch(f'Checksum mismatch downloading {object_name}')
@@ -214,7 +216,8 @@ def get_file(bucket_name: str, object_name: str, file_path: Path, *, config: S3C
     config = config or config_from_env()
     file_path = Path(file_path) # Double check its a path
     partial = file_path.with_name(file_path.name + '.s3part')
-    url, signed = prepare_request(config, 'GET', bucket_name, object_name, None, EMPTY_PAYLOAD_HASH, None)
+    protocol = protocol_for(config)
+    url, signed = protocol.prepare_request('GET', bucket_name, object_name, None, EMPTY_PAYLOAD_HASH, None)
     file_path.parent.mkdir(parents=True, exist_ok=True)
     sha = hashlib.sha256()
     # bandit B324: comparing against S3 ETag (MD5 is dictated by S3 protocol), not used for security
@@ -224,13 +227,13 @@ def get_file(bucket_name: str, object_name: str, file_path: Path, *, config: S3C
             response = pool.request('GET', url, headers=signed, preload_content=False)
             try:
                 if response.status >= 300:
-                    raise status_error('GET', bucket_name, object_name, response.status, response.data, response.headers)
+                    raise status_error(protocol, 'GET', bucket_name, object_name, response.status, response.data, response.headers)
                 with partial.open('wb') as handle:
                     for chunk in response.stream(STREAM_CHUNK_BYTES):
                         handle.write(chunk)
                         sha.update(chunk)
                         md5.update(chunk)
-                check_download(sha, md5, response.headers.get('ETag', ''), object_name)
+                check_download(protocol, sha, md5, response.headers.get('ETag', ''), object_name)
                 os.replace(partial, file_path)
             finally:
                 response.release_conn()
@@ -245,7 +248,8 @@ def list_objects(bucket_name: str, prefix: str, *, config: S3Config | None = Non
     List objects in an S3 bucket with the given prefix, sorted by last_modified descending.
     Returns [{'key', 'last_modified', 'size', 'etag'}] or [] if no objects found.
     '''
-    pager = ListingPager(prefix)
+    config = config or config_from_env()
+    pager = protocol_for(config).listing(prefix)
     with translating('Error listing objects', ET.ParseError, TypeError, ValueError):
         while pager.more:
             pager.add(s3_request('GET', bucket_name, params=pager.params(), config=config).data)
