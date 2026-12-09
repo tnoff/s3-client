@@ -4,6 +4,12 @@ All notable changes to s3-client will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.5.1] - 2026-12-09
+
+### Changed
+
+- Fixed `delete_file` and `delete_file_async` raising when the object is not there on Oracle's native API (`S3_BACKEND=oci`), which answers 404 `ObjectNotFound`. They now succeed, as they do on S3, so the same call behaves the same whichever store is behind it. A missing bucket and every other failure still raise.
+
 ## [0.5.0] - 2026-12-09
 
 ### Changed

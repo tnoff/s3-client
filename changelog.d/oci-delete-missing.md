@@ -1,1 +1,0 @@
-Fixed `delete_file` and `delete_file_async` raising when the object is not there on Oracle's native API (`S3_BACKEND=oci`), which answers 404 `ObjectNotFound`. They now succeed, as they do on S3, so the same call behaves the same whichever store is behind it. A missing bucket and every other failure still raise.
