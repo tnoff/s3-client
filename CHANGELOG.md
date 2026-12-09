@@ -4,6 +4,12 @@ All notable changes to s3-client will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.4.0] - 2026-12-09
+
+### Changed
+
+- A failed request now keeps more of the store's answer: `S3RequestError` and the exception the calls raise carry `status`, `code`, `message`, `request_id`, `body` (the first 500 bytes, also logged at DEBUG) and `headers` (`x-amz-request-id`, `x-amz-id-2`, `Date` and `ETag`), and the error text includes the store's `<Message>` when it sent one, such as `PUT b/k returned 500 InternalError: corrupted on transfer`. A caller that catches `ObjectStorageException` or `PreconditionFailed` can read `status` and `code` directly instead of walking `__cause__`.
+
 ## [0.3.0] - 2026-12-06
 
 ### Changed
