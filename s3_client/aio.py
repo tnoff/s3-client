@@ -71,7 +71,7 @@ async def _send_async(method: str, bucket: str, key: str, *, #pylint:disable=too
                 failure = S3RequestError(f'{method} {bucket}/{key} failed: {e}')
                 failure.__cause__ = e
                 continue
-            failure = status_error(method, bucket, key, result.status, result.content)
+            failure = status_error(method, bucket, key, result.status, result.content, result.headers)
             if result.status not in RETRY_STATUSES:
                 break
     raise failure
