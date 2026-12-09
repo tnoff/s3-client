@@ -4,6 +4,12 @@ All notable changes to s3-client will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.5.0] - 2026-12-09
+
+### Changed
+
+- Added Oracle Object Storage's native API as a second backend, for pods that hold a federated resource principal and so cannot use OCI's S3 endpoint. Set `S3_BACKEND=oci` (or build an `OciConfig`) and the same calls, synchronous and asyncio, go to `<endpoint>/n/<namespace>/b/<bucket>/o/<key>`, signed with the resource principal the RPST sidecar writes (`OCI_RESOURCE_PRINCIPAL_RPST`, `OCI_RESOURCE_PRINCIPAL_PRIVATE_PEM`, read again on every request so a rotated token is picked up) or with an API key (`OCI_CLI_*`), together with `OCI_NAMESPACE` and a region. It needs the new `oci` extra (`cryptography`); installs without it are unchanged, and using an `OciConfig` without it says to install it. Errors keep OCI's JSON `code` and `message` and its `opc-request-id`, and `If-None-Match`/`If-Match` writes are real preconditions that raise `PreconditionFailed`. The ETag on OCI is not an MD5, so downloads are checked against the digest in the key only. `config_from_env` now returns an `S3Config` or an `OciConfig`, and `OciConfig` is exported.
+
 ## [0.4.1] - 2026-12-09
 
 ### Changed
