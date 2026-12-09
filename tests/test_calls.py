@@ -6,26 +6,16 @@ from datetime import datetime, timezone
 import pytest
 
 import s3_client
-from s3_client import aio as s3_aio
 from s3_client import (
     ObjectDigestMismatch, ObjectInfo, ObjectStorageException, PreconditionFailed,
     config_from_env, content_digest, key_with_digest,
 )
-from tests.helpers import patch_everywhere
+from tests.helpers import call, patch_everywhere
 
 # ---------------------------------------------------------------------------
 # Every call, synchronous and asyncio, against the signature-checking server above. The synchronous
 # calls block, so they run in a thread to leave the server's event loop free.
 # ---------------------------------------------------------------------------
-
-@pytest.fixture(name='variant', params=['sync', 'async'])
-def variant_fixture(request):
-    return request.param
-
-async def call(variant, name, *args, **kwargs):
-    if variant == 'async':
-        return await getattr(s3_aio, f'{name}_async')(*args, **kwargs)
-    return await asyncio.to_thread(getattr(s3_client, name), *args, **kwargs)
 
 LISTING = b'''<?xml version="1.0" encoding="UTF-8"?>
 <ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><IsTruncated>false</IsTruncated>

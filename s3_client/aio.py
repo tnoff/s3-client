@@ -18,7 +18,7 @@ try:
 except ImportError as e:  # the `async` extra is not installed
     raise ImportError('the asyncio calls need aiohttp: install s3-client[async]') from e
 
-from s3_client.config import RETRY_STATUSES, S3Config, config_from_env
+from s3_client.config import RETRY_STATUSES, Config, config_from_env
 from s3_client.errors import S3RequestError, translating
 from s3_client.info import (
     ObjectInfo, check_range_honoured, head_failure, object_info, range_header, write_headers,
@@ -41,9 +41,9 @@ T = TypeVar('T')
 
 async def _send_async(method: str, bucket: str, key: str, *, #pylint:disable=too-many-arguments,too-many-locals
                       params: list[tuple[str, str]] | None, payload_hash: str,
-                      headers: dict[str, str] | None, config: S3Config,
+                      headers: dict[str, str] | None, config: Config,
                       make_body: Callable[[], bytes | AsyncIterator[bytes] | None],
-                      content_length: int | None,
+                      content_length: int | None, body_length: int,
                       consume: Callable[[aiohttp.ClientResponse], Awaitable[T]]) -> T | S3Response:
     '''
     The retrying request loop under every asyncio call. A fresh body comes from `make_body` on each
@@ -60,7 +60,7 @@ async def _send_async(method: str, bucket: str, key: str, *, #pylint:disable=too
         for attempt in range(config.max_attempts):
             if attempt:
                 await asyncio.sleep(config.retry_backoff * 2 ** (attempt - 1))
-            url, signed = protocol.prepare_request(method, bucket, key, params, payload_hash, headers)
+            url, signed = protocol.prepare_request(method, bucket, key, params, payload_hash, headers, body_length)
             if content_length is not None:
                 signed['Content-Length'] = str(content_length)
             try:
@@ -80,7 +80,7 @@ async def _send_async(method: str, bucket: str, key: str, *, #pylint:disable=too
 
 async def s3_request_async(method: str, bucket: str, key: str = '', *, #pylint:disable=too-many-arguments
                            params: list[tuple[str, str]] | None = None, body: bytes = b'',
-                           headers: dict[str, str] | None = None, config: S3Config | None = None) -> S3Response:
+                           headers: dict[str, str] | None = None, config: Config | None = None) -> S3Response:
     '''
     `s3_request` for the event loop: the same signed request, sent with aiohttp.
 
@@ -93,7 +93,8 @@ async def s3_request_async(method: str, bucket: str, key: str = '', *, #pylint:d
         return S3Response(response.status, response.headers, await response.read())
     return await _send_async(method, bucket, key, params=params, payload_hash=payload_hash_for(body),
                              headers=headers, config=config or config_from_env(),
-                             make_body=lambda: body or None, content_length=None, consume=read_whole)
+                             make_body=lambda: body or None, content_length=None, body_length=len(body),
+                             consume=read_whole)
 
 
 async def _file_chunks(handle) -> AsyncIterator[bytes]:
@@ -106,7 +107,7 @@ async def _file_chunks(handle) -> AsyncIterator[bytes]:
         yield chunk
 
 async def upload_file_async(bucket_name: str, file_path: Path, object_name: str = None, *, #pylint:disable=too-many-arguments
-                            config: S3Config | None = None, if_match: str | None = None,
+                            config: Config | None = None, if_match: str | None = None,
                             if_none_match: str | None = None) -> bool:
     '''
     `upload_file` for the event loop. The file is hashed first (the signature needs its SHA-256 up
@@ -129,14 +130,14 @@ async def upload_file_async(bucket_name: str, file_path: Path, object_name: str 
         with translating('Error uploading file'):
             await _send_async('PUT', bucket_name, object_name, params=None, payload_hash=payload_hash,
                               headers=write_headers(content_md5=content_md5, if_match=if_match, if_none_match=if_none_match),
-                              config=config or config_from_env(), make_body=make_body, content_length=size, consume=discard)
+                              config=config or config_from_env(), make_body=make_body, content_length=size, body_length=size, consume=discard)
         return True
     finally:
         for handle in opened:
             await asyncio.to_thread(handle.close)
 
 async def put_bytes_async(bucket_name: str, object_name: str, data: bytes, *, #pylint:disable=too-many-arguments
-                          config: S3Config | None = None, content_type: str | None = None,
+                          config: Config | None = None, content_type: str | None = None,
                           if_match: str | None = None, if_none_match: str | None = None) -> bool:
     '''
     `put_bytes` for the event loop.
@@ -149,7 +150,7 @@ async def put_bytes_async(bucket_name: str, object_name: str, data: bytes, *, #p
                                                      if_match=if_match, if_none_match=if_none_match))
     return True
 
-async def head_object_async(bucket_name: str, object_name: str, *, config: S3Config | None = None) -> ObjectInfo | None:
+async def head_object_async(bucket_name: str, object_name: str, *, config: Config | None = None) -> ObjectInfo | None:
     '''
     `head_object` for the event loop.
     '''
@@ -159,7 +160,7 @@ async def head_object_async(bucket_name: str, object_name: str, *, config: S3Con
         return head_failure(e)
     return object_info(response.headers)
 
-async def get_bytes_async(bucket_name: str, object_name: str, *, config: S3Config | None = None,
+async def get_bytes_async(bucket_name: str, object_name: str, *, config: Config | None = None,
                           start: int | None = None, end: int | None = None) -> bytes:
     '''
     `get_bytes` for the event loop.
@@ -174,7 +175,7 @@ def _write_chunk(handle, chunk: bytes, sha, md5) -> None:
     sha.update(chunk)
     md5.update(chunk)
 
-async def get_file_async(bucket_name: str, object_name: str, file_path: Path, *, config: S3Config | None = None) -> bool:
+async def get_file_async(bucket_name: str, object_name: str, file_path: Path, *, config: Config | None = None) -> bool:
     '''
     The object streams to a temporary file beside the destination,
     a chunk at a time, and replaces the destination only once it has passed the same checks the
@@ -205,9 +206,9 @@ async def get_file_async(bucket_name: str, object_name: str, file_path: Path, *,
     with translating('Error downloading file'):
         return await _send_async('GET', bucket_name, object_name, params=None, payload_hash=EMPTY_PAYLOAD_HASH,
                                  headers=None, config=config, make_body=lambda: None,
-                                 content_length=None, consume=stream_to_file)
+                                 content_length=None, body_length=0, consume=stream_to_file)
 
-async def list_objects_async(bucket_name: str, prefix: str, *, config: S3Config | None = None) -> list[dict]:
+async def list_objects_async(bucket_name: str, prefix: str, *, config: Config | None = None) -> list[dict]:
     '''
     List objects in an S3 bucket with the given prefix, sorted by last_modified descending.
     Returns [{'key', 'last_modified', 'size', 'etag'}] or [] if no objects found.
@@ -219,7 +220,7 @@ async def list_objects_async(bucket_name: str, prefix: str, *, config: S3Config 
             pager.add((await s3_request_async('GET', bucket_name, params=pager.params(), config=config)).content)
     return pager.results()
 
-async def delete_file_async(bucket_name: str, object_name: str, *, config: S3Config | None = None) -> bool:
+async def delete_file_async(bucket_name: str, object_name: str, *, config: Config | None = None) -> bool:
     '''
     Delete an object from object storage.
     '''

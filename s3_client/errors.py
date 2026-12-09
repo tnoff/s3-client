@@ -5,7 +5,7 @@ from contextlib import contextmanager
 
 # Response headers kept on an error: enough to match a failure to a store or gateway log line, and
 # none that carry credentials.
-KEPT_HEADERS = ('x-amz-request-id', 'x-amz-id-2', 'date', 'etag')
+KEPT_HEADERS = ('x-amz-request-id', 'x-amz-id-2', 'opc-request-id', 'date', 'etag')
 # Bytes of the answer's body kept on an error.
 BODY_EXCERPT_BYTES = 500
 
@@ -16,7 +16,7 @@ class ObjectStorageException(Exception):
     When the store answered with an error, these describe the answer (None when they do not apply):
     `status` (HTTP), `code` (the <Code>), `message` (the <Message>), `request_id` (the <RequestId>),
     `body` (the first 500 bytes of the body, decoded) and `headers` (`x-amz-request-id`, `x-amz-id-2`,
-    `Date` and `ETag`, keyed in lower case).
+    `opc-request-id`, `Date` and `ETag`, keyed in lower case).
     '''
     def __init__(self, *args, status: int | None = None, code: str | None = None, message: str | None = None,  # pylint: disable=too-many-arguments
                  request_id: str | None = None, body: str | None = None, headers: dict[str, str] | None = None):
