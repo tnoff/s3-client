@@ -15,15 +15,20 @@ def _child_text(element: ET.Element, name: str) -> str | None:
             return child.text
     return None
 
-def error_code(content: bytes) -> str | None:
+def error_fields(content: bytes) -> dict[str, str | None]:
     '''
-    The <Code> of an S3 error answer, or None if the body is not one
+    The <Code>, <Message> and <RequestId> of an S3 error answer; each is None when absent, and all are
+    None if the body is not XML
     '''
     try:
         root = ET.fromstring(content)  # nosec B314
     except ET.ParseError:
-        return None
-    return _child_text(root, 'Code')
+        return {'code': None, 'message': None, 'request_id': None}
+    return {
+        'code': _child_text(root, 'Code'),
+        'message': _child_text(root, 'Message'),
+        'request_id': _child_text(root, 'RequestId'),
+    }
 
 def _parse_last_modified(value: str) -> datetime:
     '''

@@ -10,7 +10,8 @@ import urllib3
 
 from s3_client import aio as s3_aio, config as s3_config, signing, sync as s3_sync
 from s3_client import (
-    upload_file, ObjectDigestMismatch, ObjectStorageException, S3Config, S3RequestError,
+    upload_file, ObjectDigestMismatch, ObjectStorageException, PreconditionFailed, S3Config, S3RequestError,
+    put_bytes,
     config_from_env, content_digest, file_digest, key_digest, key_with_digest,
     s3_request,
 )
@@ -238,6 +239,51 @@ def test_s3_request_raises_with_the_error_code(store):  # pylint: disable=redefi
     assert caught.value.code == 'SignatureDoesNotMatch'
 
 
+def test_s3_request_keeps_the_message_request_id_body_and_headers(store, caplog):  # pylint: disable=redefined-outer-name
+    body = (b'<Error><Code>InternalError</Code><Message>corrupted on transfer</Message>'
+            b'<RequestId>req-1</RequestId></Error>')
+    store.responses.append(make_response(500, body, {'x-amz-request-id': 'req-1', 'Date': 'now', 'Set-Cookie': 'secret'}))
+    with caplog.at_level('DEBUG', logger='s3_client.sync'), pytest.raises(S3RequestError) as caught:
+        s3_request('PUT', 'b', 'k')
+    error = caught.value
+    assert str(error) == 'PUT b/k returned 500 InternalError: corrupted on transfer'
+    assert (error.message, error.request_id) == ('corrupted on transfer', 'req-1')
+    assert error.body == body.decode()
+    assert error.headers == {'x-amz-request-id': 'req-1', 'date': 'now'}
+    assert 'corrupted on transfer' in caplog.text
+
+
+def test_s3_request_truncates_a_long_or_undecodable_body(store):  # pylint: disable=redefined-outer-name
+    store.responses.append(make_response(500, b'x' * 2000))
+    with pytest.raises(S3RequestError) as caught:
+        s3_request('GET', 'b', 'k')
+    assert caught.value.body == 'x' * 500
+    assert caught.value.headers is None
+    store.responses.append(make_response(500, b'\xff\xfe not xml'))
+    with pytest.raises(S3RequestError) as caught:
+        s3_request('GET', 'b', 'k')
+    assert caught.value.body.endswith('not xml')
+    assert caught.value.code is None
+
+
+def test_translated_errors_carry_the_answer(store):  # pylint: disable=redefined-outer-name
+    store.responses.append(make_response(500, b'<Error><Code>InternalError</Code><Message>bad</Message></Error>',
+                                         {'ETag': 'e'}))
+    with pytest.raises(ObjectStorageException) as caught:
+        put_bytes('b', 'k', b'data')
+    error = caught.value
+    assert isinstance(error.__cause__, S3RequestError)
+    assert (error.status, error.code, error.message, error.headers) == (500, 'InternalError', 'bad', {'etag': 'e'})
+    assert str(error).endswith('returned 500 InternalError: bad')
+
+
+def test_translated_precondition_failures_carry_the_answer(store):  # pylint: disable=redefined-outer-name
+    store.responses.append(make_response(412, b'<Error><Code>PreconditionFailed</Code></Error>'))
+    with pytest.raises(PreconditionFailed) as caught:
+        put_bytes('b', 'k', b'data', if_none_match='*')
+    assert (caught.value.status, caught.value.code) == (412, 'PreconditionFailed')
+
+
 def test_s3_request_raises_on_an_error_without_a_body(store):  # pylint: disable=redefined-outer-name
     store.responses.append(make_response(404))
     with pytest.raises(S3RequestError) as caught:
@@ -388,6 +434,17 @@ async def test_async_request_raises_with_the_error_code(server):  # pylint: disa
         await s3_request_async('GET', 'bucket', 'missing')
     assert (exc.value.status, exc.value.code) == (404, 'NoSuchKey')
     assert len(server.calls) == 1  # a 404 is final, not retried
+
+
+@pytest.mark.asyncio
+async def test_async_request_keeps_the_message_and_headers(server):  # pylint: disable=redefined-outer-name
+    server.answers.append((403, b'<Error><Code>AccessDenied</Code><Message>bad</Message><RequestId>r1</RequestId></Error>',
+                           {'x-amz-request-id': 'r1', 'Set-Cookie': 'secret'}))
+    with pytest.raises(S3RequestError, match='403 AccessDenied: bad') as exc:
+        await s3_request_async('GET', 'bucket', 'key')
+    assert (exc.value.message, exc.value.request_id) == ('bad', 'r1')
+    assert exc.value.headers['x-amz-request-id'] == 'r1'
+    assert 'set-cookie' not in exc.value.headers
 
 
 @pytest.mark.asyncio

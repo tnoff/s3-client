@@ -7,6 +7,7 @@ import hashlib
 import logging
 import os
 from pathlib import Path
+from collections.abc import Mapping
 from typing import BinaryIO
 from urllib.parse import unquote, urlsplit, urlunsplit
 from urllib.request import getproxies, proxy_bypass
@@ -18,12 +19,12 @@ from urllib3.util.retry import Retry
 
 from s3_client.config import RETRY_STATUSES, S3Config, config_from_env
 from s3_client.digest import DIGEST_CHUNK_BYTES, DIGEST_LENGTH, key_digest
-from s3_client.errors import ObjectDigestMismatch, ObjectStorageException, S3RequestError, translating
+from s3_client.errors import ObjectDigestMismatch, ObjectStorageException, S3RequestError, answer_headers, body_excerpt, translating
 from s3_client.info import (
     ObjectInfo, check_range_honoured, head_failure, object_info, range_header, write_headers,
 )
 from s3_client.signing import EMPTY_PAYLOAD_HASH, prepare_request, payload_hash_for
-from s3_client.xmlparse import ET, ListingPager, error_code
+from s3_client.xmlparse import ET, ListingPager, error_fields
 
 logger = logging.getLogger(__name__)
 
@@ -69,12 +70,19 @@ def _pool(config: S3Config) -> urllib3.PoolManager:
         return urllib3.PoolManager(retries=retry, timeout=timeout)
     return urllib3.ProxyManager(proxy[0], proxy_headers=proxy[1], retries=retry, timeout=timeout)
 
-def status_error(method: str, bucket: str, key: str, status: int, content: bytes) -> S3RequestError:
+def status_error(method: str, bucket: str, key: str, status: int, content: bytes,
+                 headers: Mapping[str, str] | None = None) -> S3RequestError:
     '''
-    The error for an answer with a failing status
+    The error for an answer with a failing status: its code and message in the text, with the request id,
+    a body excerpt and a few headers kept on the exception to match against the store's own logs
     '''
-    code = error_code(content)
-    return S3RequestError(f'{method} {bucket}/{key} returned {status} {code or ""}'.rstrip(), status=status, code=code)
+    fields = error_fields(content)
+    body = body_excerpt(content)
+    text = f'{method} {bucket}/{key} returned {status} {fields["code"] or ""}'.rstrip()
+    if fields['message']:
+        text += f': {fields["message"]}'
+    logger.debug('%s %s/%s returned %s, body: %s', method, bucket, key, status, body)
+    return S3RequestError(text, status=status, body=body, headers=answer_headers(headers), **fields)
 
 def s3_request(method: str, bucket: str, key: str = '', *, #pylint:disable=too-many-arguments
                params: list[tuple[str, str]] | None = None, body: bytes | BinaryIO = b'',
@@ -102,7 +110,7 @@ def s3_request(method: str, bucket: str, key: str = '', *, #pylint:disable=too-m
     except HTTPError as e:
         raise S3RequestError(f'{method} {bucket}/{key} failed: {e}') from e
     if response.status >= 300:
-        raise status_error(method, bucket, key, response.status, response.data)
+        raise status_error(method, bucket, key, response.status, response.data, response.headers)
     return response
 
 def hash_for_upload(file_path: Path, object_name: str) -> tuple[str, str, int]:
@@ -216,7 +224,7 @@ def get_file(bucket_name: str, object_name: str, file_path: Path, *, config: S3C
             response = pool.request('GET', url, headers=signed, preload_content=False)
             try:
                 if response.status >= 300:
-                    raise status_error('GET', bucket_name, object_name, response.status, response.data)
+                    raise status_error('GET', bucket_name, object_name, response.status, response.data, response.headers)
                 with partial.open('wb') as handle:
                     for chunk in response.stream(STREAM_CHUNK_BYTES):
                         handle.write(chunk)
