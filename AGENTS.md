@@ -20,6 +20,7 @@ The package is `s3_client/`. Public names are re-exported from `__init__.py`; th
 |---|---|
 | `errors.py` | the exceptions, and `translating`, the context manager that turns a failed request into the right one |
 | `config.py` | `S3Config` and `config_from_env` |
+| `protocol.py` | what differs between stores: building a request, reading an error answer and a listing, what an ETag means. `protocol_for(config)` picks it; `S3Protocol` is the only one so far |
 | `signing.py` | SigV4, the canonical query, and `prepare_request` (the URL and signed headers of one request) |
 | `digest.py` | digests embedded in keys |
 | `info.py` | `ObjectInfo`, and the headers for ranges and conditional writes |
