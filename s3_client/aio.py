@@ -222,8 +222,13 @@ async def list_objects_async(bucket_name: str, prefix: str, *, config: Config | 
 
 async def delete_file_async(bucket_name: str, object_name: str, *, config: Config | None = None) -> bool:
     '''
-    Delete an object from object storage.
+    Delete an object from object storage. Deleting an object that is not there succeeds, as it does on S3.
     '''
+    config = config or config_from_env()
     with translating('Error deleting file'):
-        await s3_request_async('DELETE', bucket_name, object_name, config=config)
+        try:
+            await s3_request_async('DELETE', bucket_name, object_name, config=config)
+        except S3RequestError as e:
+            if not protocol_for(config).is_missing_object(e):
+                raise
     return True
