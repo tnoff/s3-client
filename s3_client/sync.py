@@ -258,8 +258,14 @@ def list_objects(bucket_name: str, prefix: str, *, config: Config | None = None)
 
 def delete_file(bucket_name: str, object_name: str, *, config: Config | None = None) -> bool:
     '''
-    Delete an object from object storage.
+    Delete an object from object storage. Deleting an object that is not there succeeds, as it does on S3,
+    whichever store is behind the config.
     '''
+    config = config or config_from_env()
     with translating('Error deleting file'):
-        s3_request('DELETE', bucket_name, object_name, config=config)
+        try:
+            s3_request('DELETE', bucket_name, object_name, config=config)
+        except S3RequestError as e:
+            if not protocol_for(config).is_missing_object(e):
+                raise
     return True

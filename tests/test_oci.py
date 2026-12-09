@@ -73,6 +73,26 @@ async def test_a_key_an_http_client_would_resolve_is_refused(oci_server, variant
     assert not oci_server.calls
 
 @pytest.mark.asyncio
+async def test_deleting_a_missing_object_succeeds_as_it_does_on_s3(oci_server, variant):
+    assert await call(variant, 'delete_file', 'bucket', 'never-there')
+    assert [c['method'] for c in oci_server.calls] == ['DELETE']
+    await call(variant, 'put_bytes', 'bucket', 'k', b'x')
+    assert await call(variant, 'delete_file', 'bucket', 'k')
+    assert await call(variant, 'delete_file', 'bucket', 'k')
+
+@pytest.mark.parametrize('status, body, code', [
+    (404, b'{"code": "BucketNotFound", "message": "no bucket"}', 'BucketNotFound'),
+    (403, b'{"code": "NotAuthorizedOrNotFound", "message": "no"}', 'NotAuthorizedOrNotFound'),
+    (404, b'', None),
+])
+@pytest.mark.asyncio
+async def test_any_other_failed_delete_still_raises(oci_server, variant, status, body, code):
+    oci_server.answers.append((status, body, {}))
+    with pytest.raises(ObjectStorageException, match='Error deleting file') as caught:
+        await call(variant, 'delete_file', 'bucket', 'k')
+    assert (caught.value.status, caught.value.code) == (status, code)
+
+@pytest.mark.asyncio
 async def test_a_listing_follows_start_across_pages_newest_first(oci_server, variant, monkeypatch):
     monkeypatch.setattr(s3_oci, 'LISTING_PAGE_SIZE', '2')
     for name in ('p/a', 'p/b', 'p/c', 'p/d', 'p/e', 'other'):

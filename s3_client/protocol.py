@@ -8,7 +8,7 @@ from typing import Protocol as TypingProtocol
 
 from s3_client import oci
 from s3_client.config import OciConfig, S3Config
-from s3_client.errors import ObjectStorageException
+from s3_client.errors import ObjectStorageException, S3RequestError
 from s3_client.signing import prepare_request
 from s3_client.xmlparse import ListingPager, error_fields
 
@@ -67,6 +67,14 @@ class Protocol(ABC):
         cannot be checked against it
         '''
 
+    @abstractmethod
+    def is_missing_object(self, error: S3RequestError) -> bool:
+        '''
+        Whether a failed request says the object is not there, as opposed to the bucket or anything else. A
+        delete of a missing object succeeds on S3, so a store that answers it with an error must say so here
+        for `delete_file` to behave the same.
+        '''
+
 class S3Protocol(Protocol):
     '''
     The S3 API: SigV4, XML answers, ListObjectsV2
@@ -83,6 +91,10 @@ class S3Protocol(Protocol):
 
     def listing(self, prefix):
         return ListingPager(prefix)
+
+    def is_missing_object(self, error):
+        # S3 answers a delete of a missing key with success, so a failure here is a real one.
+        return False
 
     def md5_of_etag(self, etag):
         etag = etag.strip('"')
@@ -104,6 +116,10 @@ class OciProtocol(Protocol):
 
     def listing(self, prefix):
         return oci.OciListing(prefix)
+
+    def is_missing_object(self, error):
+        # A missing bucket is a 404 too, with its own code.
+        return error.status == 404 and error.code == 'ObjectNotFound'
 
     def md5_of_etag(self, etag):
         # OCI's ETag is a UUID, not a digest of the object.
