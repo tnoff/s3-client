@@ -17,7 +17,7 @@ from urllib3.exceptions import HTTPError
 from urllib3.util import make_headers
 from urllib3.util.retry import Retry
 
-from s3_client.config import RETRY_STATUSES, S3Config, config_from_env
+from s3_client.config import RETRY_STATUSES, Config, config_from_env
 from s3_client.digest import DIGEST_CHUNK_BYTES, DIGEST_LENGTH, key_digest
 from s3_client.errors import ObjectDigestMismatch, ObjectStorageException, S3RequestError, answer_headers, body_excerpt, translating
 from s3_client.info import (
@@ -51,7 +51,7 @@ def _proxy_for(endpoint: str) -> tuple[str, dict[str, str]] | None:
     host = proxy_parts.netloc.rpartition('@')[2]
     return urlunsplit((proxy_parts.scheme, host, '', '', '')), headers
 
-def _pool(config: S3Config) -> urllib3.PoolManager:
+def _pool(config: Config) -> urllib3.PoolManager:
     '''
     The connection pool one call sends its requests through, with the retries and timeouts of `config`,
     going through the proxy the environment names for the endpoint, if any.
@@ -77,7 +77,7 @@ def status_error(protocol: Protocol, method: str, bucket: str, key: str, status:
     The error for an answer with a failing status: its code and message in the text, with the request id,
     a body excerpt and a few headers kept on the exception to match against the store's own logs
     '''
-    fields = protocol.error_fields(content)
+    fields = protocol.error_fields(content, headers)
     body = body_excerpt(content)
     text = f'{method} {bucket}/{key} returned {status} {fields["code"] or ""}'.rstrip()
     if fields['message']:
@@ -87,7 +87,7 @@ def status_error(protocol: Protocol, method: str, bucket: str, key: str, status:
 
 def s3_request(method: str, bucket: str, key: str = '', *, #pylint:disable=too-many-arguments
                params: list[tuple[str, str]] | None = None, body: bytes | BinaryIO = b'',
-               headers: dict[str, str] | None = None, config: S3Config | None = None,
+               headers: dict[str, str] | None = None, config: Config | None = None,
                payload_hash: str | None = None, content_length: int | None = None) -> urllib3.BaseHTTPResponse:
     '''
     Send one signed request to `<endpoint>/<bucket>/<key>` and return the response, read to the end
@@ -103,7 +103,8 @@ def s3_request(method: str, bucket: str, key: str = '', *, #pylint:disable=too-m
     if payload_hash is None:
         payload_hash = payload_hash_for(body)
     protocol = protocol_for(config)
-    url, signed = protocol.prepare_request(method, bucket, key, params, payload_hash, headers)
+    url, signed = protocol.prepare_request(method, bucket, key, params, payload_hash, headers,
+                                           len(body) if content_length is None else content_length)
     if content_length is not None:
         signed['Content-Length'] = str(content_length)
     try:
@@ -138,7 +139,7 @@ def hash_for_upload(file_path: Path, object_name: str) -> tuple[str, str, int]:
     return sha.hexdigest(), base64.b64encode(md5.digest()).decode('utf-8'), size
 
 def upload_file(bucket_name: str, file_path: Path, object_name: str = None, *, #pylint:disable=too-many-arguments
-                config: S3Config | None = None, if_match: str | None = None,
+                config: Config | None = None, if_match: str | None = None,
                 if_none_match: str | None = None) -> bool:
     '''
     Upload a file to object storage. The file is hashed first (the signature needs its SHA-256 up
@@ -157,7 +158,7 @@ def upload_file(bucket_name: str, file_path: Path, object_name: str = None, *, #
     return True
 
 def put_bytes(bucket_name: str, object_name: str, data: bytes, *, #pylint:disable=too-many-arguments
-              config: S3Config | None = None, content_type: str | None = None,
+              config: Config | None = None, content_type: str | None = None,
               if_match: str | None = None, if_none_match: str | None = None) -> bool:
     '''
     Store bytes under a key. Held whole in memory: for anything large use upload_file.
@@ -171,7 +172,7 @@ def put_bytes(bucket_name: str, object_name: str, data: bytes, *, #pylint:disabl
                                          if_match=if_match, if_none_match=if_none_match))
     return True
 
-def head_object(bucket_name: str, object_name: str, *, config: S3Config | None = None) -> ObjectInfo | None:
+def head_object(bucket_name: str, object_name: str, *, config: Config | None = None) -> ObjectInfo | None:
     '''
     Size, ETag, modification time and content type of an object, or None if there is no such object.
     '''
@@ -181,7 +182,7 @@ def head_object(bucket_name: str, object_name: str, *, config: S3Config | None =
         return head_failure(e)
     return object_info(response.headers)
 
-def get_bytes(bucket_name: str, object_name: str, *, config: S3Config | None = None,
+def get_bytes(bucket_name: str, object_name: str, *, config: Config | None = None,
               start: int | None = None, end: int | None = None) -> bytes:
     '''
     The content of an object, held whole in memory: for anything large use get_file, or read it in
@@ -206,7 +207,7 @@ def check_download(protocol: Protocol, sha, md5, etag: str, object_name: str) ->
     if expected is not None and sha.hexdigest()[:DIGEST_LENGTH] != expected:
         raise ObjectDigestMismatch(f'Checksum mismatch downloading {object_name}')
 
-def get_file(bucket_name: str, object_name: str, file_path: Path, *, config: S3Config | None = None) -> bool:
+def get_file(bucket_name: str, object_name: str, file_path: Path, *, config: Config | None = None) -> bool:
     '''
     Download an object to a file. It streams to a temporary file beside the destination a chunk at a
     time, and replaces the destination only once it has passed the same checks get_file_async makes; a
@@ -217,7 +218,7 @@ def get_file(bucket_name: str, object_name: str, file_path: Path, *, config: S3C
     file_path = Path(file_path) # Double check its a path
     partial = file_path.with_name(file_path.name + '.s3part')
     protocol = protocol_for(config)
-    url, signed = protocol.prepare_request('GET', bucket_name, object_name, None, EMPTY_PAYLOAD_HASH, None)
+    url, signed = protocol.prepare_request('GET', bucket_name, object_name, None, EMPTY_PAYLOAD_HASH, None, 0)
     file_path.parent.mkdir(parents=True, exist_ok=True)
     sha = hashlib.sha256()
     # bandit B324: comparing against S3 ETag (MD5 is dictated by S3 protocol), not used for security
@@ -243,7 +244,7 @@ def get_file(bucket_name: str, object_name: str, file_path: Path, *, config: S3C
     finally:
         partial.unlink(missing_ok=True)
 
-def list_objects(bucket_name: str, prefix: str, *, config: S3Config | None = None) -> list[dict]:
+def list_objects(bucket_name: str, prefix: str, *, config: Config | None = None) -> list[dict]:
     '''
     List objects in an S3 bucket with the given prefix, sorted by last_modified descending.
     Returns [{'key', 'last_modified', 'size', 'etag'}] or [] if no objects found.
@@ -255,7 +256,7 @@ def list_objects(bucket_name: str, prefix: str, *, config: S3Config | None = Non
             pager.add(s3_request('GET', bucket_name, params=pager.params(), config=config).data)
     return pager.results()
 
-def delete_file(bucket_name: str, object_name: str, *, config: S3Config | None = None) -> bool:
+def delete_file(bucket_name: str, object_name: str, *, config: Config | None = None) -> bool:
     '''
     Delete an object from object storage.
     '''

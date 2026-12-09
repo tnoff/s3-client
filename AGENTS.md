@@ -19,8 +19,9 @@ The package is `s3_client/`. Public names are re-exported from `__init__.py`; th
 | Module | Holds |
 |---|---|
 | `errors.py` | the exceptions, and `translating`, the context manager that turns a failed request into the right one |
-| `config.py` | `S3Config` and `config_from_env` |
-| `protocol.py` | what differs between stores: building a request, reading an error answer and a listing, what an ETag means. `protocol_for(config)` picks it; `S3Protocol` is the only one so far |
+| `config.py` | `S3Config`, `OciConfig` and `config_from_env` (`S3_BACKEND` picks which) |
+| `protocol.py` | what differs between stores: building a request, reading an error answer and a listing, what an ETag means. `protocol_for(config)` picks it: `S3Protocol` for an `S3Config`, `OciProtocol` for an `OciConfig` |
+| `oci.py` | Oracle's native API: the principal, the HTTP signature, the URL, JSON errors and listing |
 | `signing.py` | SigV4, the canonical query, and `prepare_request` (the URL and signed headers of one request) |
 | `digest.py` | digests embedded in keys |
 | `info.py` | `ObjectInfo`, and the headers for ranges and conditional writes |
@@ -42,7 +43,9 @@ The package is `s3_client/`. Public names are re-exported from `__init__.py`; th
 - **Conditional writes are only as atomic as the store.** Behind rclone's `serve s3` `If-None-Match: *` is not
   atomic. Say so wherever it is relied on; do not build a lock on it.
 - **boto3 is not a dependency, and must not become one.** That is the point of the library.
-- **One runtime dependency, `urllib3` (sync), and one extra, `async` = `aiohttp` (asyncio), both pinned exactly.** `yarl` comes with aiohttp and is not declared. Pinning them here is deliberate (what the library is tested against is what a consumer gets, and Renovate bumps them behind this repo's CI), and the cost is that a consumer which declares either one itself must keep it equal to this pin or have a range that includes it; check that before bumping a pin. The test extras are pinned as usual and include `s3-client[async]`. Do not add `requests`: the sync transport is urllib3 on purpose, so a sync-only consumer is not made to carry it.
+- **One runtime dependency, `urllib3` (sync), and two extras, `async` = `aiohttp` (asyncio) and `oci` = `cryptography` (RSA signing for Oracle's native API), all pinned exactly.** `yarl` comes with aiohttp and is not declared. Pinning them here is deliberate (what the library is tested against is what a consumer gets, and Renovate bumps them behind this repo's CI), and the cost is that a consumer which declares one itself must keep it equal to this pin or have a range that includes it; check that before bumping a pin. The test extras are pinned as usual and include `s3-client[async,oci]`. Do not add `requests`: the sync transport is urllib3 on purpose, so a sync-only consumer is not made to carry it.
+- **What differs between stores goes behind `Protocol`, never into the transports.** `sync.py` and `aio.py` ask `protocol_for(config)` to build a request and to read an error or a listing, and know nothing of SigV4 or OCI. A new store is a new `Protocol`, a config type and `protocol_for` branch, not an `if` in the calls. The OCI tests (`tests/test_oci.py`) run every call both ways against a stand-in that verifies the signature, as `tests/test_calls.py` does for S3.
+- **`cryptography` is only imported by `oci.py`, and importing it must work without the extra.** `import s3_client` pulls in `oci.py` through `protocol.py`, so a sync-only S3 install has no cryptography; the error comes when an `OciConfig` is used, and says to install `s3-client[oci]`.
 - **Nothing outside `aio.py` may import aiohttp (or yarl), and `__init__.py` must not import `aio`.** The asyncio calls are used as `from s3_client.aio import ...`, so a sync-only install works; `tests/test_async_extra.py` proves it in a subprocess with aiohttp blocked. Keep the async names out of `s3_client`'s namespace.
 - **Both forms honour `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`.** The asyncio ones through aiohttp's `trust_env`, the synchronous ones through `_proxy_for` (stdlib `getproxies` / `proxy_bypass`, then `urllib3.ProxyManager`). Keep the two in agreement.
 - `S3Response`, `ObjectInfo`, `S3Config` are the only types callers hold; the rest of `info.py` is internal.

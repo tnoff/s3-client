@@ -4,6 +4,10 @@ A small S3 client for S3-compatible object stores (Oracle Object Storage's S3 AP
 `rclone serve s3` gateway, MinIO), with a synchronous API (urllib3) and an asyncio one (aiohttp). Requests are signed
 with AWS Signature Version 4 by this library, path-style addressing only.
 
+It can also talk to Oracle Object Storage's native API, signed with an OCI resource principal or API key, which is
+what a pod that holds a federated principal needs (the S3 endpoint on OCI only takes secret keys). The same calls work
+either way; the environment picks the backend (see Configuration).
+
 It exists in place of boto3 because boto3 tracks AWS's defaults, and when those change (the CRC32
 checksums of boto3 1.36) other S3 implementations break, while its near-daily releases made every bump a
 release for every project that uses it. The calls here have not changed in years.
@@ -11,17 +15,36 @@ release for every project that uses it. The calls here have not changed in years
 Install it from a release tag; it is not published to PyPI:
 
 ```
-s3-client @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.3.0.tar.gz
+s3-client @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.5.0.tar.gz
 ```
 
 That installs the synchronous calls, whose only dependency is urllib3. The asyncio calls need aiohttp, which is
 the `async` extra:
 
 ```
-s3-client[async] @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.3.0.tar.gz
+s3-client[async] @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.5.0.tar.gz
 ```
 
 Without the extra, `import s3_client` still works; `import s3_client.aio` raises an `ImportError` that says to install it.
+
+### Installing for Oracle's native API
+
+Oracle's native API signs with RSA, which needs cryptography: the `oci` extra. Install it on its own, or with the
+asyncio calls:
+
+```
+s3-client[oci] @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.5.0.tar.gz
+s3-client[async,oci] @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.5.0.tar.gz
+```
+
+Those are the lines for `requirements.txt` or a project's `dependencies`. As a command:
+
+```
+pip install "s3-client[async,oci] @ https://github.com/tnoff/s3-client/archive/refs/tags/v0.5.0.tar.gz"
+```
+
+The extra arrived in v0.5.0. Without it everything else works, and using an `OciConfig` raises an error that says to
+install it. Then pick the backend with `S3_BACKEND=oci` (see Configuration below).
 
 ## Configuration
 
@@ -40,6 +63,26 @@ change. Or build an `S3Config` yourself and pass it as `config=` to any call.
 | `S3_RETRY_BACKOFF` | seconds before the first retry, doubling after (default 0.5) |
 
 There is no instance role lookup, and only the credentials file is read, not `~/.aws/config`.
+
+### Oracle's native API
+
+Set `S3_BACKEND=oci` (the default is `s3`) and the same calls go to Oracle Object Storage's own API instead, as
+`<endpoint>/n/<namespace>/b/<bucket>/o/<key>`. Or build an `OciConfig` yourself. The tunables above apply as they are.
+
+| Variable | |
+|---|---|
+| `OCI_NAMESPACE` | the tenancy's Object Storage namespace |
+| `OCI_REGION`, `OCI_RESOURCE_PRINCIPAL_REGION` | the region (the pods already set the second) |
+| `OCI_ENDPOINT_URL` | optional; `https://objectstorage.<region>.oraclecloud.com` when unset |
+| `OCI_RESOURCE_PRINCIPAL_RPST`, `OCI_RESOURCE_PRINCIPAL_PRIVATE_PEM` | the two files the RPST sidecar writes: a resource principal, read again on every request so a rotated token is picked up |
+| `OCI_CLI_TENANCY`, `OCI_CLI_USER`, `OCI_CLI_FINGERPRINT`, `OCI_CLI_KEY_FILE` | an API key, when there is no resource principal |
+
+Differences from S3 that a caller can see:
+
+- The ETag is a UUID, not an MD5, so a download is checked against the digest in its key and not against the ETag.
+- `if_none_match='*'` and `if_match` are real preconditions: a write that loses raises `PreconditionFailed`.
+- A missing bucket and a bucket you may not read both answer 404.
+- Uploads are a single request, as for S3, so an object is limited to what OCI takes in one PUT; there is no multipart upload.
 
 ## Calls
 
