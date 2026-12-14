@@ -75,6 +75,8 @@ jobs:
     needs: metadata
     if: needs.metadata.outputs.only != 'true'
     uses: tnoff/github-workflows/.github/workflows/spellcheck.yml@dce9b8ab971eefb58e7894d85180d76ffe684393  # spellcheck-v1.1.0
+    with:
+      container_image: iad.ocir.io/tnoff/ci-base-images:spellcheck
 
   # No system libraries are needed: aiohttp and urllib3 ship wheels.
   tox:
