@@ -18,24 +18,32 @@ permissions:
   contents: read
 
 jobs:
-  # A PR that touches only catalog-info.yaml or renovate.json changes nothing any job here inspects: no source,
-  # no image input, no packaging metadata, no workflow. So the checks gate on this and CI reduces to the
-  # aggregate.
+
+  # Decides which checks a PR needs, from the files it changes. One output per group, because the groups
+  # differ: the tests do not care about the README, spellcheck does not care about the source.
   #
-  # This MUST stay a job-level `if:` and never become a workflow-level `paths-ignore`. The branch ruleset
-  # requires the `CI result` context; `paths-ignore` stops the whole workflow, so that context never reports at
-  # all -- and a required check that never reports blocks the PR forever, where a SKIPPED job scores as
-  # success. The two failure modes look nothing alike.
+  #   tests      s3_client/, tests/, pyproject.toml, tox.ini, .pylintrc*, .github/
+  #   spellcheck README.md, .spellcheck/, .github/
+  #   workflows  .github/
   #
-  # Two files, named exactly, anchored. Not a prefix, not a glob, not a deny-list of "things that feel
-  # unimportant": a list that grows by feel is one somebody eventually adds a file to that did matter.
+  # This is an ALLOW-list: a path not named here runs nothing. So a new top-level source directory (a move to
+  # src/, say) must be added to `tests` or its changes ship untested. The secret scan is not gated at all:
+  # a committed token is exactly what a docs-only PR can carry.
   #
-  # An empty or unreadable diff yields false, which runs everything.
+  # This MUST stay a job-level `if:` on the jobs below and never become a workflow-level `paths:` filter. The
+  # branch ruleset requires the `CI result` context; `paths` stops the whole workflow, so that context never
+  # reports at all -- and a required check that never reports blocks the PR forever, where a SKIPPED job scores
+  # as success. The two failure modes look nothing alike.
+  #
+  # An empty diff runs everything. A git error fails this job (set -e), which fails `CI result`: the PR is
+  # blocked rather than quietly skipped.
   changes:
-    name: Detect metadata-only change
+    name: Detect what changed
     runs-on: ubuntu-26.04
     outputs:
-      only: ${{ steps.filter.outputs.only }}
+      tests: ${{ steps.filter.outputs.tests }}
+      spellcheck: ${{ steps.filter.outputs.spellcheck }}
+      workflows: ${{ steps.filter.outputs.workflows }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -50,26 +58,33 @@ jobs:
           set -euo pipefail
           git fetch --no-tags --quiet origin "${BASE_REF}"
           FILES="$(git diff --name-only "origin/${BASE_REF}...HEAD")"
-          ONLY=false
-          if [ -n "${FILES}" ]; then
-            OTHER="$(printf '%s\n' "${FILES}" | grep -vE '^(catalog-info\.yaml|renovate\.json)$' || true)"
-            [ -z "${OTHER}" ] && ONLY=true
-          fi
           echo "changed files:"
           printf '%s\n' "${FILES}" | sed -n 's/^/  /p'
-          echo "metadata-only: ${ONLY}"
-          echo "only=${ONLY}" >> "$GITHUB_OUTPUT"
+
+          # Sets the output to true when any changed file matches the pattern. No files at all means
+          # something is off (or an empty PR), so run everything.
+          flag() {
+            local name="$1" pattern="$2" value=false
+            if [ -z "${FILES}" ] || printf '%s\n' "${FILES}" | grep -qE "${pattern}"; then
+              value=true
+            fi
+            echo "${name}: ${value}"
+            echo "${name}=${value}" >> "$GITHUB_OUTPUT"
+          }
+          flag tests '^(s3_client/|tests/|pyproject\.toml$|tox\.ini$|\.pylintrc|\.github/)'
+          flag spellcheck '^(README\.md$|\.spellcheck/|\.github/)'
+          flag workflows '^\.github/'
 
   # Secret scan and workflow contracts in one job (composite actions, so one runner and one checkout).
   #
-  # The contracts check catches a `uses:` whose inputs or secrets no longer match the pinned callee. That
-  # mismatch fails the calling workflow at STARTUP -- no job is created, no check reports, and no
-  # `workflow_run` event fires -- so neither the checks list nor notify-failure.yml can see it. It is how one
-  # upstream secret rename left `Release` dead in nine repos for five days in September 2026.
+  # The scan always runs. The contracts check runs when a workflow changed: it catches a `uses:` whose inputs
+  # or secrets no longer match the pinned callee. That mismatch fails the calling workflow at STARTUP -- no job
+  # is created, no check reports, and no `workflow_run` event fires -- so neither the checks list nor
+  # notify-failure.yml can see it. It is how one upstream secret rename left `Release` dead in nine repos for
+  # five days in September 2026.
   checks:
     name: Secrets and workflow contracts
     needs: changes
-    if: needs.changes.outputs.only != 'true'
     runs-on: ubuntu-26.04
     steps:
       - name: Checkout
@@ -81,12 +96,13 @@ jobs:
         uses: tnoff/github-workflows/actions/trufflehog@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-trufflehog-v1.0.0
 
       - name: Check workflow contracts
+        if: needs.changes.outputs.workflows == 'true'
         uses: tnoff/github-workflows/actions/check-workflow-contracts@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-check-workflow-contracts-v1.0.0
 
   spellcheck:
     name: Spellcheck
     needs: changes
-    if: needs.changes.outputs.only != 'true'
+    if: needs.changes.outputs.spellcheck == 'true'
     uses: tnoff/github-workflows/.github/workflows/spellcheck.yml@dce9b8ab971eefb58e7894d85180d76ffe684393  # spellcheck-v1.1.0
     with:
       container_image: iad.ocir.io/tnoff/ci-base-images:spellcheck
@@ -96,7 +112,7 @@ jobs:
   test:
     name: Tests (${{ matrix.python }})
     needs: changes
-    if: needs.changes.outputs.only != 'true'
+    if: needs.changes.outputs.tests == 'true'
     runs-on: ubuntu-26.04
     strategy:
       # One failing interpreter should not hide the others.
@@ -154,7 +170,7 @@ jobs:
           echo "test:       ${{ needs.test.result }}"
 
       - name: Fail if any job failed
-        # `skipped` is deliberately allowed: a metadata-only PR skips the checks, which is the intended outcome.
+        # `skipped` is deliberately allowed: a PR that touches no source skips the tests, which is the intended outcome.
         if: >-
           needs.changes.result == 'failure' || needs.changes.result == 'cancelled' ||
           needs.checks.result == 'failure' || needs.checks.result == 'cancelled' ||

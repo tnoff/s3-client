@@ -47,7 +47,11 @@ and changelog entry automatically. The package is not published to PyPI: consume
 
 Three files in `.github/workflows/`, plus the fleet failure notifier:
 
-- `ci.yml` runs on pull requests. The `CI result` job is the one the branch ruleset requires.
+- `ci.yml` runs on pull requests. The `CI result` job is the one the branch ruleset requires. Which jobs run
+  depends on the files changed: the tests when `s3_client/`, `tests/`, `pyproject.toml`, `tox.ini`, `.pylintrc*` or
+  `.github/` change; spellcheck when `README.md`, `.spellcheck/` or `.github/` change; the workflow contracts check
+  when `.github/` changes. The secret scan always runs. The lists are in the `changes` job, so a new top-level
+  source directory has to be added there.
 - `cd.yml` runs on pushes to `main`: release, mirror and docs.
 - `scheduled.yml` runs weekly, and by hand from the Actions tab. A manual run does Renovate only unless you tick
   the branch cleanup or tox cache inputs.
