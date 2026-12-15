@@ -55,5 +55,7 @@ Three files in `.github/workflows/`, plus the fleet failure notifier:
   when `.github/` changes. The secret scan always runs. The lists are in the `changes` job, so a new top-level
   source directory has to be added there.
 - `cd.yml` runs on pushes to `main`: release, mirror and docs.
-- `scheduled.yml` runs weekly, and by hand from the Actions tab. A manual run does Renovate only unless you tick
-  the branch cleanup or tox cache inputs.
+- `scheduled.yml` runs weekly, and by hand from the Actions tab. The weekly run does Renovate, branch cleanup and
+  a full tox run on every interpreter (the coverage report is kept as an artifact for 30 days, and a failure
+  alerts like any other). A manual run does Renovate only, unless you tick branch cleanup or set `tox` to `cache`
+  (build the environments and save the cache for pull requests) or `full`.

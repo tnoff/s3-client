@@ -132,7 +132,7 @@ jobs:
           python_version: ${{ matrix.python }}
           diff_cover: ${{ matrix.python == '3.15' }}
           # This workflow only runs on pull_request, and a cache saved by a PR is readable by that PR alone.
-          # scheduled.yml's `tox_cache` job is the one place that saves; PRs restore from it.
+          # scheduled.yml's `tox` job is the one place that saves; PRs restore from it.
           cache_save_on_pull_request: 'false'
 
   bump-version:
