@@ -8,6 +8,12 @@ name: CD
 # (which also fired on the tag push) and techdocs-publish.yml. A merge that cuts a release used to start two
 # Release runs and three Mirror runs.
 #
+# What runs depends on what the push changed (see the `scope` step): the release steps only when VERSION moved,
+# the TechDocs job only when the docs changed, and the mirror on every push. A docs-only merge therefore checks
+# out, mirrors and publishes the docs, and mints no App token for a release. A fragment merged WITHOUT a version
+# bump waits in changelog.d/ and is folded by the next bump, instead of failing the fold (assemble-changelog
+# refuses to file a fragment under a version that is already released).
+#
 # The pushes are made with GitHub Apps, not GITHUB_TOKEN: the branch ruleset names them as bypass actors, and a
 # push made with GITHUB_TOKEN could not reach a protected main.
 
@@ -32,7 +38,7 @@ jobs:
     permissions:
       contents: write
     outputs:
-      docs: ${{ steps.docs.outputs.changed }}
+      docs: ${{ steps.scope.outputs.docs }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -42,29 +48,40 @@ jobs:
           persist-credentials: false
 
       # techdocs-publish.yml used to filter on `paths:`. A job cannot, so decide here. A push whose previous
-      # head is not in the clone (a force push) publishes.
-      - name: Did the docs change
-        id: docs
+      # head is not in the clone (a force push) does everything.
+      #
+      #   release  VERSION changed: the merge is a release, so fold, tag and release it.
+      #   docs     docs/, mkdocs.yml or catalog-info.yaml changed: publish the TechDocs.
+      - name: Scope of the push
+        id: scope
         env:
           BEFORE: ${{ github.event.before }}
           AFTER: ${{ github.sha }}
         run: |
           set -euo pipefail
-          changed=true
+          release=true
+          docs=true
           if git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
-            if git diff --name-only "${BEFORE}" "${AFTER}" | grep -qE '^(docs/|mkdocs\.yml$|catalog-info\.yaml$)'; then
-              changed=true
-            else
-              changed=false
+            files="$(git diff --name-only "${BEFORE}" "${AFTER}")"
+            release=false
+            docs=false
+            if printf '%s\n' "${files}" | grep -qxF 'VERSION'; then
+              release=true
+            fi
+            if printf '%s\n' "${files}" | grep -qE '^(docs/|mkdocs\.yml$|catalog-info\.yaml$)'; then
+              docs=true
             fi
           fi
-          echo "docs changed: ${changed}"
-          echo "changed=${changed}" >> "$GITHUB_OUTPUT"
+          echo "release: ${release}"
+          echo "docs: ${docs}"
+          echo "release=${release}" >> "$GITHUB_OUTPUT"
+          echo "docs=${docs}" >> "$GITHUB_OUTPUT"
 
       # The changelog App, not tnoff-ci: the only identity that may push the fold commit to a protected main
       # (tnoff/terraform#341). tag and mirror-dispatch use tnoff-ci.
       - name: Assemble changelog
         id: assemble
+        if: steps.scope.outputs.release == 'true'
         uses: tnoff/github-workflows/actions/assemble-changelog@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-assemble-changelog-v1.0.0
         with:
           app_client_id: ${{ secrets.CHANGELOG_APP_CLIENT_ID }}
@@ -73,12 +90,14 @@ jobs:
       # Tags the checked-out commit, which is the fold commit when there was one.
       - name: Tag
         id: tag
+        if: steps.scope.outputs.release == 'true'
         uses: tnoff/github-workflows/actions/tag@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-tag-v1.0.0
         with:
           app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
           app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
 
       - name: Release
+        if: steps.scope.outputs.release == 'true'
         uses: tnoff/github-workflows/actions/release@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-release-v1.0.0
         with:
           version: ${{ steps.tag.outputs.version }}
