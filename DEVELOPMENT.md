@@ -37,6 +37,17 @@ All three run inside `tox` (the py315 leg) and must pass.
 ## Releasing
 
 The version lives in the `VERSION` file (one line, semver, no `v` prefix). Merging a bump to `main` runs
-`.github/workflows/release.yml`, which assembles the changelog, tags and creates the GitHub release with the
-shared workflows in `tnoff/github-workflows`. Renovate PRs from `renovate/dev-*` branches get their bump and
-changelog entry automatically. The package is not published to PyPI: consumers install it from the release tag.
+`.github/workflows/cd.yml`: one job folds the changelog fragments into `CHANGELOG.md`, pushes that commit with
+`[skip ci]` so it starts no second run, tags it, creates the GitHub release and asks fleet-mirror to mirror the
+repo. The docs are published in a second job when `docs/`, `mkdocs.yml` or `catalog-info.yaml` changed. The steps
+are composite actions from `tnoff/github-workflows`. Renovate PRs from `renovate/dev-*` branches get their bump
+and changelog entry automatically. The package is not published to PyPI: consumers install it from the release tag.
+
+## Workflows
+
+Three files in `.github/workflows/`, plus the fleet failure notifier:
+
+- `ci.yml` runs on pull requests. The `CI result` job is the one the branch ruleset requires.
+- `cd.yml` runs on pushes to `main`: release, mirror and docs.
+- `scheduled.yml` runs weekly, and by hand from the Actions tab. A manual run does Renovate only unless you tick
+  the branch cleanup or tox cache inputs.

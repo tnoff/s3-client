@@ -1,0 +1,121 @@
+name: CD
+
+# Runs on every push to the default branch. One job does the whole release in ONE run: it folds the pending
+# changelog fragments, pushes the fold commit with `[skip ci]` (so that push starts no second run), tags that
+# same commit, creates the GitHub release, and tells fleet-mirror to push the repo to its GitLab copy.
+#
+# This replaces release.yml's two-pass design (a fold run, then a tag run triggered by the fold push), mirror.yml
+# (which also fired on the tag push) and techdocs-publish.yml. A merge that cuts a release used to start two
+# Release runs and three Mirror runs.
+#
+# The pushes are made with GitHub Apps, not GITHUB_TOKEN: the branch ruleset names them as bypass actors, and a
+# push made with GITHUB_TOKEN could not reach a protected main.
+
+on:
+  push:
+    branches:
+      - main
+
+# One run at a time, none cancelled: a queued run folds on the branch tip (assemble-changelog moves there first),
+# but two runs pushing together would still race.
+concurrency:
+  group: cd
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: write
+    outputs:
+      docs: ${{ steps.docs.outputs.changed }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          # The actions below push with an App token; the checkout's own credentials would win over it.
+          persist-credentials: false
+
+      # techdocs-publish.yml used to filter on `paths:`. A job cannot, so decide here. A push whose previous
+      # head is not in the clone (a force push) publishes.
+      - name: Did the docs change
+        id: docs
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          changed=true
+          if git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            if git diff --name-only "${BEFORE}" "${AFTER}" | grep -qE '^(docs/|mkdocs\.yml$|catalog-info\.yaml$)'; then
+              changed=true
+            else
+              changed=false
+            fi
+          fi
+          echo "docs changed: ${changed}"
+          echo "changed=${changed}" >> "$GITHUB_OUTPUT"
+
+      # The changelog App, not tnoff-ci: the only identity that may push the fold commit to a protected main
+      # (tnoff/terraform#341). tag and mirror-dispatch use tnoff-ci.
+      - name: Assemble changelog
+        id: assemble
+        uses: tnoff/github-workflows/actions/assemble-changelog@dce9b761fc6a18e1c650c396378719a28cdd8e3d  # action-assemble-changelog-v1.0.0
+        with:
+          app_client_id: ${{ secrets.CHANGELOG_APP_CLIENT_ID }}
+          app_private_key: ${{ secrets.CHANGELOG_APP_PRIVATE_KEY }}
+
+      # Tags the checked-out commit, which is the fold commit when there was one.
+      - name: Tag
+        id: tag
+        uses: tnoff/github-workflows/actions/tag@dce9b761fc6a18e1c650c396378719a28cdd8e3d  # action-tag-v1.0.0
+        with:
+          app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+          app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
+      - name: Release
+        uses: tnoff/github-workflows/actions/release@dce9b761fc6a18e1c650c396378719a28cdd8e3d  # action-release-v1.0.0
+        with:
+          version: ${{ steps.tag.outputs.version }}
+          tag_created: ${{ steps.tag.outputs.tag_created }}
+
+      # Last, and even when an earlier step failed: the merge is on main either way and the mirror should see it
+      # (and the tag, when there is one). It never fails the run (fail_on_error defaults false); the hourly sweep
+      # backstops a dropped dispatch.
+      - name: Mirror to GitLab
+        if: ${{ !cancelled() }}
+        uses: tnoff/github-workflows/actions/mirror-dispatch@dce9b761fc6a18e1c650c396378719a28cdd8e3d  # action-mirror-dispatch-v1.0.0
+        with:
+          app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+          app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          source_sha: ${{ steps.assemble.outputs.sha || github.sha }}
+
+  # Builds this repo's mkdocs.yml + docs/ with @techdocs/cli and publishes to the S3-compatible TechDocs bucket.
+  # The backstage backend runs with techdocs.builder: external because it has no Docker, so something else has
+  # to build and publish -- see docker-apps + tnoff/backstage#20.
+  #
+  # Publishes with a short-lived OCI token from this job's GitHub OIDC identity, not a stored S3 key
+  # (tnoff/terraform#217). OCI maps this repo's push to main to the user that may write only its own
+  # default/component/ prefix in the TechDocs bucket (tnoff/terraform oci/techdocs-publishers.tf). That trust is
+  # keyed on the push's `sub`, not on a workflow file name, so folding techdocs-publish.yml into this file keeps it.
+  techdocs:
+    name: Publish TechDocs
+    needs: release
+    if: needs.release.outputs.docs == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: tnoff/github-workflows/.github/workflows/techdocs-publish-oidc.yml@717d50d682ec44c1e8a7b73e18f12a90735cc4d8  # techdocs-publish-oidc-v1.1.2
+    with:
+      entity_ref: default/Component/s3-client
+      techdocs_bucket_name: backstage_techdocs
+      oidc_exchange_domain_url: ${{ vars.OIDC_EXCHANGE_DOMAIN_URL }}
+      oidc_exchange_client_id: ${{ vars.OIDC_EXCHANGE_CLIENT_ID }}
+    secrets:
+      oidc_exchange_client_secret: ${{ secrets.OIDC_EXCHANGE_CLIENT_SECRET }}
+      oci_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
