@@ -1,13 +1,28 @@
 name: Scheduled
 
-# Replaces the GitLab weekly pipeline schedule, deactivated in terraform!247
-# when this repo became GitHub-canonical. The cron matches the schedule
-# terraform derived for it, so the cadence is unchanged by the move.
+# Replaces the GitLab weekly pipeline schedule, deactivated in terraform!247 when this repo became
+# GitHub-canonical. The cron matches the schedule terraform derived for it, so the cadence is unchanged.
+#
+# The cron runs everything. A manual run runs only what its inputs ask for, and Renovate by default, since
+# that is nearly always the reason to run it by hand.
 
 on:
   schedule:
     - cron: '52 12 * * 3'
   workflow_dispatch:
+    inputs:
+      renovate:
+        description: 'Run Renovate'
+        type: boolean
+        default: true
+      branch_cleanup:
+        description: 'Prune stale automation branches'
+        type: boolean
+        default: false
+      tox_cache:
+        description: 'Warm the .tox cache that pull requests restore from'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,6 +30,7 @@ permissions:
 jobs:
   renovate:
     name: Renovate
+    if: github.event_name == 'schedule' || inputs.renovate
     uses: tnoff/github-workflows/.github/workflows/renovate.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # renovate-v1.1.11
     secrets:
       app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
@@ -22,6 +38,7 @@ jobs:
 
   branch-cleanup:
     name: Branch cleanup
+    if: github.event_name == 'schedule' || inputs.branch_cleanup
     permissions:
       contents: write
       pull-requests: read
@@ -30,11 +47,23 @@ jobs:
       age_days: 30
       dry_run: false
 
-  # The one place the .tox cache is saved (ci.yml's tox job restores only).
-  # Builds the interpreter environments and runs no tests. Run this workflow
-  # once by hand after merging, or PRs run cold until the next schedule.
+  # The one place the .tox cache is saved (ci.yml's `test` jobs restore only). Builds the interpreter
+  # environments and runs no tests. Run this workflow once by hand with `tox_cache` ticked after changing
+  # dependencies or tox.ini, or PRs run cold until the next schedule.
   tox-cache:
     name: Tox cache warm-up
-    uses: tnoff/github-workflows/.github/workflows/tox.yml@0187ea90447a0943dd20b0ea0483b20c3878e76b  # tox-v1.1.1
-    with:
-      warm_only: true
+    if: github.event_name == 'schedule' || inputs.tox_cache
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.13', '3.14', '3.15']
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Tox environment
+        uses: tnoff/github-workflows/actions/tox@6ee5197848074b55db4ef4a0df2d713b176541a6  # action-tox-v1.0.0
+        with:
+          python_version: ${{ matrix.python }}
+          warm_only: 'true'
