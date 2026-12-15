@@ -78,10 +78,10 @@ jobs:
           fetch-depth: 0
 
       - name: Scan for secrets
-        uses: tnoff/github-workflows/actions/trufflehog@6ee5197848074b55db4ef4a0df2d713b176541a6  # action-trufflehog-v1.0.0
+        uses: tnoff/github-workflows/actions/trufflehog@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-trufflehog-v1.0.0
 
       - name: Check workflow contracts
-        uses: tnoff/github-workflows/actions/check-workflow-contracts@6ee5197848074b55db4ef4a0df2d713b176541a6  # action-check-workflow-contracts-v1.0.0
+        uses: tnoff/github-workflows/actions/check-workflow-contracts@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-check-workflow-contracts-v1.0.0
 
   spellcheck:
     name: Spellcheck
@@ -111,7 +111,7 @@ jobs:
           fetch-depth: 0
 
       - name: Tox
-        uses: tnoff/github-workflows/actions/tox@6ee5197848074b55db4ef4a0df2d713b176541a6  # action-tox-v1.0.0
+        uses: tnoff/github-workflows/actions/tox@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-tox-v1.0.0
         with:
           python_version: ${{ matrix.python }}
           diff_cover: ${{ matrix.python == '3.15' }}

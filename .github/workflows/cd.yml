@@ -65,7 +65,7 @@ jobs:
       # (tnoff/terraform#341). tag and mirror-dispatch use tnoff-ci.
       - name: Assemble changelog
         id: assemble
-        uses: tnoff/github-workflows/actions/assemble-changelog@6ee5197848074b55db4ef4a0df2d713b176541a6  # action-assemble-changelog-v1.0.0
+        uses: tnoff/github-workflows/actions/assemble-changelog@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-assemble-changelog-v1.0.0
         with:
           app_client_id: ${{ secrets.CHANGELOG_APP_CLIENT_ID }}
           app_private_key: ${{ secrets.CHANGELOG_APP_PRIVATE_KEY }}
@@ -73,13 +73,13 @@ jobs:
       # Tags the checked-out commit, which is the fold commit when there was one.
       - name: Tag
         id: tag
-        uses: tnoff/github-workflows/actions/tag@6ee5197848074b55db4ef4a0df2d713b176541a6  # action-tag-v1.0.0
+        uses: tnoff/github-workflows/actions/tag@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-tag-v1.0.0
         with:
           app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
           app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
 
       - name: Release
-        uses: tnoff/github-workflows/actions/release@6ee5197848074b55db4ef4a0df2d713b176541a6  # action-release-v1.0.0
+        uses: tnoff/github-workflows/actions/release@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-release-v1.0.0
         with:
           version: ${{ steps.tag.outputs.version }}
           tag_created: ${{ steps.tag.outputs.tag_created }}
@@ -89,7 +89,7 @@ jobs:
       # backstops a dropped dispatch.
       - name: Mirror to GitLab
         if: ${{ !cancelled() }}
-        uses: tnoff/github-workflows/actions/mirror-dispatch@6ee5197848074b55db4ef4a0df2d713b176541a6  # action-mirror-dispatch-v1.0.0
+        uses: tnoff/github-workflows/actions/mirror-dispatch@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-mirror-dispatch-v1.0.0
         with:
           app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
           app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}

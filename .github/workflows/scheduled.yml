@@ -63,7 +63,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
 
       - name: Tox environment
-        uses: tnoff/github-workflows/actions/tox@6ee5197848074b55db4ef4a0df2d713b176541a6  # action-tox-v1.0.0
+        uses: tnoff/github-workflows/actions/tox@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-tox-v1.0.0
         with:
           python_version: ${{ matrix.python }}
           warm_only: 'true'
