@@ -15,7 +15,7 @@ requires-python = ">=3.13"
 # meets it. The cost is that a consumer which declares urllib3 itself must keep it equal to this pin, or pip
 # refuses to resolve. requests is not a dependency; the sync calls use urllib3.
 dependencies = [
-    "urllib3==2.8.0",
+    "urllib3==2.8.1",
 ]
 
 [project.optional-dependencies]
