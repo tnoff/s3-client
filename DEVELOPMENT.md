@@ -41,7 +41,7 @@ The version lives in the `VERSION` file (one line, semver, no `v` prefix). Mergi
 `[skip ci]` so it starts no second run, tags it, creates the GitHub release and asks fleet-mirror to mirror the
 repo. Every push to `main` is mirrored; a push that does not change `VERSION` does nothing else, so a fragment merged
 without a bump waits in `changelog.d/` for the next one. The docs are published in a second job when `docs/`,
-`mkdocs.yml` or `catalog-info.yaml` changed. The steps
+`mkdocs.yml`, `catalog-info.yaml` or one of the root pages `docs/` symlinks to (README, DEVELOPMENT, AGENTS, CONTRIBUTING) changed. The steps
 are composite actions from `tnoff/github-workflows`. Renovate PRs from `renovate/dev-*` branches get their bump
 and changelog entry automatically. The package is not published to PyPI: consumers install it from the release tag.
 
