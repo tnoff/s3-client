@@ -17,11 +17,13 @@ multipart
 namespace
 OCI
 OciConfig
+OpenTelemetry
 PyPI
 rclone
 requests
 RPST
 RSA
+SDK
 sha
 sidecar
 SigV4

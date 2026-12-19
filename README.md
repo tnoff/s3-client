@@ -92,7 +92,7 @@ If `opentelemetry-api` is installed, every call is one CLIENT span, `s3_client.<
 call ends its span with an error status and the exception. Without the API nothing is imported or wrapped, and
 with the API but no SDK the spans are no-ops, so the library has no OpenTelemetry dependency and a consumer
 that does not export telemetry sees no change. Install `opentelemetry-api` (or the SDK) in the application to
-get them. The spans are listed in [TELEMETRY.md](docs/TELEMETRY.md).
+get them. The spans are listed in the [telemetry reference](docs/TELEMETRY.md).
 
 ## Calls
 
