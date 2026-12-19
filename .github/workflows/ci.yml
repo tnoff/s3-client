@@ -22,7 +22,7 @@ jobs:
   # Decides which checks a PR needs, from the files it changes. One output per group, because the groups
   # differ: the tests do not care about the README, spellcheck does not care about the source.
   #
-  #   tests      s3_client/, tests/, pyproject.toml, tox.ini, .pylintrc*, .github/
+  #   tests      s3_client/, tests/, pyproject.toml, tox.ini, .pylintrc*, telemetry.yaml, .github/
   #   spellcheck README.md, .spellcheck/, .github/
   #   workflows  .github/
   #
@@ -72,7 +72,7 @@ jobs:
             echo "${name}: ${value}"
             echo "${name}=${value}" >> "$GITHUB_OUTPUT"
           }
-          flag tests '^(s3_client/|tests/|pyproject\.toml$|tox\.ini$|\.pylintrc|\.github/)'
+          flag tests '^(s3_client/|tests/|pyproject\.toml$|tox\.ini$|\.pylintrc|telemetry\.yaml$|\.github/)'
           flag spellcheck '^(README\.md$|\.spellcheck/|\.github/)'
           flag workflows '^\.github/'
 

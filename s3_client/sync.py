@@ -21,10 +21,11 @@ from s3_client.config import RETRY_STATUSES, Config, config_from_env
 from s3_client.digest import DIGEST_CHUNK_BYTES, DIGEST_LENGTH, key_digest
 from s3_client.errors import ObjectDigestMismatch, ObjectStorageException, S3RequestError, answer_headers, body_excerpt, translating
 from s3_client.info import (
-    ObjectInfo, check_range_honoured, head_failure, object_info, range_header, write_headers,
+    ObjectInfo, check_range_honoured, found_object, head_failure, listed, range_header, write_headers,
 )
 from s3_client.protocol import Protocol, protocol_for
 from s3_client.signing import EMPTY_PAYLOAD_HASH, payload_hash_for
+from s3_client.telemetry import note, traced
 from s3_client.xmlparse import ET
 
 logger = logging.getLogger(__name__)
@@ -138,6 +139,7 @@ def hash_for_upload(file_path: Path, object_name: str) -> tuple[str, str, int]:
         raise ObjectStorageException(f'{file_path} does not match the digest in its key {object_name}')
     return sha.hexdigest(), base64.b64encode(md5.digest()).decode('utf-8'), size
 
+@traced
 def upload_file(bucket_name: str, file_path: Path, object_name: str = None, *, #pylint:disable=too-many-arguments
                 config: Config | None = None, if_match: str | None = None,
                 if_none_match: str | None = None) -> bool:
@@ -151,12 +153,14 @@ def upload_file(bucket_name: str, file_path: Path, object_name: str = None, *, #
     file_path = Path(file_path) # Double check its a path
     object_name = object_name or str(file_path)
     payload_hash, content_md5, size = hash_for_upload(file_path, object_name)
+    note(bytes=size)
     with translating('Error uploading file'), file_path.open('rb') as handle:
         s3_request('PUT', bucket_name, object_name, body=handle if size else b'', config=config,
                    headers=write_headers(content_md5=content_md5, if_match=if_match, if_none_match=if_none_match),
                    payload_hash=payload_hash, content_length=size)
     return True
 
+@traced
 def put_bytes(bucket_name: str, object_name: str, data: bytes, *, #pylint:disable=too-many-arguments
               config: Config | None = None, content_type: str | None = None,
               if_match: str | None = None, if_none_match: str | None = None) -> bool:
@@ -166,12 +170,14 @@ def put_bytes(bucket_name: str, object_name: str, data: bytes, *, #pylint:disabl
     '''
     # bandit B324: MD5 is mandated by the S3 Content-MD5 protocol header, not used for security
     content_md5 = base64.b64encode(hashlib.md5(data, usedforsecurity=False).digest()).decode('utf-8')
+    note(bytes=len(data))
     with translating('Error storing object'):
         s3_request('PUT', bucket_name, object_name, body=data, config=config,
                    headers=write_headers(content_md5=content_md5, content_type=content_type,
                                          if_match=if_match, if_none_match=if_none_match))
     return True
 
+@traced
 def head_object(bucket_name: str, object_name: str, *, config: Config | None = None) -> ObjectInfo | None:
     '''
     Size, ETag, modification time and content type of an object, or None if there is no such object.
@@ -180,8 +186,9 @@ def head_object(bucket_name: str, object_name: str, *, config: Config | None = N
         response = s3_request('HEAD', bucket_name, object_name, config=config)
     except S3RequestError as e:
         return head_failure(e)
-    return object_info(response.headers)
+    return found_object(response.headers)
 
+@traced
 def get_bytes(bucket_name: str, object_name: str, *, config: Config | None = None,
               start: int | None = None, end: int | None = None) -> bytes:
     '''
@@ -193,6 +200,7 @@ def get_bytes(bucket_name: str, object_name: str, *, config: Config | None = Non
     with translating('Error downloading object'):
         response = s3_request('GET', bucket_name, object_name, config=config, headers=range_header(start, end))
     check_range_honoured(response.status, bucket_name, object_name, start, end)
+    note(bytes=len(response.data))
     return response.data
 
 def check_download(protocol: Protocol, sha, md5, etag: str, object_name: str) -> None:
@@ -207,6 +215,7 @@ def check_download(protocol: Protocol, sha, md5, etag: str, object_name: str) ->
     if expected is not None and sha.hexdigest()[:DIGEST_LENGTH] != expected:
         raise ObjectDigestMismatch(f'Checksum mismatch downloading {object_name}')
 
+@traced
 def get_file(bucket_name: str, object_name: str, file_path: Path, *, config: Config | None = None) -> bool:
     '''
     Download an object to a file. It streams to a temporary file beside the destination a chunk at a
@@ -234,6 +243,7 @@ def get_file(bucket_name: str, object_name: str, file_path: Path, *, config: Con
                         handle.write(chunk)
                         sha.update(chunk)
                         md5.update(chunk)
+                note(bytes=partial.stat().st_size)
                 check_download(protocol, sha, md5, response.headers.get('ETag', ''), object_name)
                 os.replace(partial, file_path)
             finally:
@@ -244,6 +254,7 @@ def get_file(bucket_name: str, object_name: str, file_path: Path, *, config: Con
     finally:
         partial.unlink(missing_ok=True)
 
+@traced
 def list_objects(bucket_name: str, prefix: str, *, config: Config | None = None) -> list[dict]:
     '''
     List objects in an S3 bucket with the given prefix, sorted by last_modified descending.
@@ -254,8 +265,9 @@ def list_objects(bucket_name: str, prefix: str, *, config: Config | None = None)
     with translating('Error listing objects', ET.ParseError, TypeError, ValueError):
         while pager.more:
             pager.add(s3_request('GET', bucket_name, params=pager.params(), config=config).data)
-    return pager.results()
+    return listed(pager)
 
+@traced
 def delete_file(bucket_name: str, object_name: str, *, config: Config | None = None) -> bool:
     '''
     Delete an object from object storage. Deleting an object that is not there succeeds, as it does on S3,

@@ -84,6 +84,17 @@ Differences from S3 that a caller can see:
 - A missing bucket and a bucket you may not read both answer 404.
 - Uploads are a single request, as for S3, so an object is limited to what OCI takes in one PUT; there is no multipart upload.
 
+## Telemetry
+
+If `opentelemetry-api` is installed (the `otel` extra), every call is one CLIENT span, `s3_client.<call>` (`s3_client.get_file`,
+`s3_client.get_file_async`, ...), with the `bucket` and, where the call knows them, the `bytes` moved, the
+`objects` listed or whether a HEAD `found` the object. Object keys and prefixes are never recorded. A failed
+call ends its span with an error status and the exception. Without the API nothing is imported or wrapped, and
+with the API but no SDK the spans are no-ops, so the library has no OpenTelemetry dependency and a consumer
+that does not export telemetry sees no change. Install the `otel` extra (`pip install "s3-client[otel]"`, which
+is `opentelemetry-api`) to get them; an application that already has the SDK has the API and needs nothing
+more. The spans are listed in the [telemetry reference](docs/TELEMETRY.md).
+
 ## Calls
 
 Every call exists twice: `name(...)` is synchronous and comes from `s3_client`, `name_async(...)` is for the event loop and comes from `s3_client.aio` (`from s3_client.aio import upload_file_async`). Both take
