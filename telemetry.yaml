@@ -1,0 +1,152 @@
+doc: docs/TELEMETRY.md
+logs:
+  s3_client.config:
+    fields: {}
+    levels:
+    - WARNING
+  s3_client.sync:
+    fields: {}
+    levels:
+    - DEBUG
+    - WARNING
+metrics: {}
+spans:
+  s3_client.delete_file:
+    attributes:
+      bucket:
+        bounded_by: buckets the application is configured with
+        max_values: 20
+    description: Delete an object; deleting a missing one succeeds
+    kind: client
+  s3_client.delete_file_async:
+    attributes:
+      bucket:
+        bounded_by: buckets the application is configured with
+        max_values: 20
+    description: Delete an object; deleting a missing one succeeds (asyncio form)
+    kind: client
+  s3_client.get_bytes:
+    attributes:
+      bucket:
+        bounded_by: buckets the application is configured with
+        max_values: 20
+      bytes:
+        unbounded: a size or count of one call; span attribute only, never a metric
+          label
+    description: Read an object, or a range of it, into memory
+    kind: client
+  s3_client.get_bytes_async:
+    attributes:
+      bucket:
+        bounded_by: buckets the application is configured with
+        max_values: 20
+      bytes:
+        unbounded: a size or count of one call; span attribute only, never a metric
+          label
+    description: Read an object, or a range of it, into memory (asyncio form)
+    kind: client
+  s3_client.get_file:
+    attributes:
+      bucket:
+        bounded_by: buckets the application is configured with
+        max_values: 20
+      bytes:
+        unbounded: a size or count of one call; span attribute only, never a metric
+          label
+    description: Download an object to a file, checked before it replaces the destination
+    kind: client
+  s3_client.get_file_async:
+    attributes:
+      bucket:
+        bounded_by: buckets the application is configured with
+        max_values: 20
+      bytes:
+        unbounded: a size or count of one call; span attribute only, never a metric
+          label
+    description: Download an object to a file, checked before it replaces the destination
+      (asyncio form)
+    kind: client
+  s3_client.head_object:
+    attributes:
+      bucket:
+        bounded_by: buckets the application is configured with
+        max_values: 20
+      found:
+        values:
+        - 'False'
+        - 'True'
+    description: Size, ETag and modification time of an object; found says whether
+      it exists
+    kind: client
+  s3_client.head_object_async:
+    attributes:
+      bucket:
+        bounded_by: buckets the application is configured with
+        max_values: 20
+      found:
+        values:
+        - 'False'
+        - 'True'
+    description: Size, ETag and modification time of an object; found says whether
+      it exists (asyncio form)
+    kind: client
+  s3_client.list_objects:
+    attributes:
+      bucket:
+        bounded_by: buckets the application is configured with
+        max_values: 20
+      objects:
+        unbounded: a size or count of one call; span attribute only, never a metric
+          label
+    description: List the objects under a prefix, following every page
+    kind: client
+  s3_client.list_objects_async:
+    attributes:
+      bucket:
+        bounded_by: buckets the application is configured with
+        max_values: 20
+      objects:
+        unbounded: a size or count of one call; span attribute only, never a metric
+          label
+    description: List the objects under a prefix, following every page (asyncio form)
+    kind: client
+  s3_client.put_bytes:
+    attributes:
+      bucket:
+        bounded_by: buckets the application is configured with
+        max_values: 20
+      bytes:
+        unbounded: a size or count of one call; span attribute only, never a metric
+          label
+    description: Store bytes under a key
+    kind: client
+  s3_client.put_bytes_async:
+    attributes:
+      bucket:
+        bounded_by: buckets the application is configured with
+        max_values: 20
+      bytes:
+        unbounded: a size or count of one call; span attribute only, never a metric
+          label
+    description: Store bytes under a key (asyncio form)
+    kind: client
+  s3_client.upload_file:
+    attributes:
+      bucket:
+        bounded_by: buckets the application is configured with
+        max_values: 20
+      bytes:
+        unbounded: a size or count of one call; span attribute only, never a metric
+          label
+    description: Upload a file, hashed first then streamed from disk
+    kind: client
+  s3_client.upload_file_async:
+    attributes:
+      bucket:
+        bounded_by: buckets the application is configured with
+        max_values: 20
+      bytes:
+        unbounded: a size or count of one call; span attribute only, never a metric
+          label
+    description: Upload a file, hashed first then streamed from disk (asyncio form)
+    kind: client

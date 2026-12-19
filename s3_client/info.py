@@ -8,6 +8,7 @@ from email.utils import parsedate_to_datetime
 from typing import Mapping
 
 from s3_client.errors import ObjectStorageException, S3RequestError
+from s3_client.telemetry import note
 
 @dataclass(frozen=True)
 class ObjectInfo:
@@ -31,6 +32,21 @@ def object_info(headers: Mapping[str, str]) -> ObjectInfo:
                           content_type=headers.get('Content-Type'))
     except (TypeError, ValueError) as e:
         raise ObjectStorageException(f'Unreadable object headers: {e}') from e
+
+def found_object(headers: Mapping[str, str]) -> ObjectInfo:
+    '''
+    What a HEAD that found the object returns: its ObjectInfo, noted on the call's span as found
+    '''
+    note(found=True)
+    return object_info(headers)
+
+def listed(pager) -> list[dict]:
+    '''
+    What a finished listing returns: the pager's results, with their number noted on the call's span
+    '''
+    results = pager.results()
+    note(objects=len(results))
+    return results
 
 def range_header(start: int | None, end: int | None) -> dict[str, str]:
     '''
@@ -75,6 +91,7 @@ def head_failure(error: S3RequestError) -> None:
     What a failed HEAD means: None for a key that is not there, an ObjectStorageException for anything else
     '''
     if error.status == 404:
+        note(found=False)
         return None
     raise ObjectStorageException(f'Error reading object info: {error}') from error
 

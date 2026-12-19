@@ -39,6 +39,7 @@ test = [
     "pytest-cov==7.1.0",
     "pytest-mock==3.17.0",
     "bandit==1.9.4",
+    "otel-contract @ git+https://github.com/tnoff/otel-contract@v0.4.0",
 ]
 
 [tool.setuptools.dynamic]

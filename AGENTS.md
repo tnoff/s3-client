@@ -26,6 +26,7 @@ The package is `s3_client/`. Public names are re-exported from `__init__.py`; th
 | `digest.py` | digests embedded in keys |
 | `info.py` | `ObjectInfo`, and the headers for ranges and conditional writes |
 | `xmlparse.py` | reading the store's XML (errors, listings) |
+| `telemetry.py` | the optional spans (`traced`) and `note`, which adds what a call learned to its span |
 | `sync.py` | the calls, sent with urllib3 |
 | `aio.py` | the same calls, sent with aiohttp |
 
@@ -48,6 +49,7 @@ The package is `s3_client/`. Public names are re-exported from `__init__.py`; th
 - **`cryptography` is only imported by `oci.py`, and importing it must work without the extra.** `import s3_client` pulls in `oci.py` through `protocol.py`, so a sync-only S3 install has no cryptography; the error comes when an `OciConfig` is used, and says to install `s3-client[oci]`.
 - **Nothing outside `aio.py` may import aiohttp (or yarl), and `__init__.py` must not import `aio`.** The asyncio calls are used as `from s3_client.aio import ...`, so a sync-only install works; `tests/test_async_extra.py` proves it in a subprocess with aiohttp blocked. Keep the async names out of `s3_client`'s namespace.
 - **Both forms honour `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY`.** The asyncio ones through aiohttp's `trust_env`, the synchronous ones through `_proxy_for` (stdlib `getproxies` / `proxy_bypass`, then `urllib3.ProxyManager`). Keep the two in agreement.
+- **OpenTelemetry is optional and is not a dependency.** `telemetry.py` imports `opentelemetry` inside a `try`, and without it `traced` returns the call unchanged. Every public call in both forms carries `@traced`; what a call learns (`bytes`, `objects`, `found`) goes on its span with `note()`, from the shared helper where the two forms share the code (`found_object`, `listed`) so they cannot drift. Never record an object key or prefix. `tests/test_telemetry.py` covers both forms and the no-OpenTelemetry path; the spans are in `telemetry.yaml`, checked by the otel-contract pytest plugin, so a new call or attribute must be documented there (`pytest --telemetry-update` drafts it).
 - `S3Response`, `ObjectInfo`, `S3Config` are the only types callers hold; the rest of `info.py` is internal.
 
 ## Tests

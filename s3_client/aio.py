@@ -21,10 +21,11 @@ except ImportError as e:  # the `async` extra is not installed
 from s3_client.config import RETRY_STATUSES, Config, config_from_env
 from s3_client.errors import S3RequestError, translating
 from s3_client.info import (
-    ObjectInfo, check_range_honoured, head_failure, object_info, range_header, write_headers,
+    ObjectInfo, check_range_honoured, found_object, head_failure, listed, range_header, write_headers,
 )
 from s3_client.protocol import protocol_for
 from s3_client.signing import EMPTY_PAYLOAD_HASH, payload_hash_for
+from s3_client.telemetry import note, traced
 from s3_client.sync import STREAM_CHUNK_BYTES, check_download, hash_for_upload, status_error
 from s3_client.xmlparse import ET
 
@@ -106,6 +107,7 @@ async def _file_chunks(handle) -> AsyncIterator[bytes]:
     while chunk := await asyncio.to_thread(handle.read, STREAM_CHUNK_BYTES):
         yield chunk
 
+@traced
 async def upload_file_async(bucket_name: str, file_path: Path, object_name: str = None, *, #pylint:disable=too-many-arguments
                             config: Config | None = None, if_match: str | None = None,
                             if_none_match: str | None = None) -> bool:
@@ -116,6 +118,7 @@ async def upload_file_async(bucket_name: str, file_path: Path, object_name: str 
     file_path = Path(file_path) # Double check its a path
     object_name = object_name or str(file_path)
     payload_hash, content_md5, size = await asyncio.to_thread(hash_for_upload, file_path, object_name)
+    note(bytes=size)
 
     async def discard(_response: aiohttp.ClientResponse) -> bool:
         return True
@@ -136,6 +139,7 @@ async def upload_file_async(bucket_name: str, file_path: Path, object_name: str 
         for handle in opened:
             await asyncio.to_thread(handle.close)
 
+@traced
 async def put_bytes_async(bucket_name: str, object_name: str, data: bytes, *, #pylint:disable=too-many-arguments
                           config: Config | None = None, content_type: str | None = None,
                           if_match: str | None = None, if_none_match: str | None = None) -> bool:
@@ -144,12 +148,14 @@ async def put_bytes_async(bucket_name: str, object_name: str, data: bytes, *, #p
     '''
     # bandit B324: MD5 is mandated by the S3 Content-MD5 protocol header, not used for security
     content_md5 = base64.b64encode(hashlib.md5(data, usedforsecurity=False).digest()).decode('utf-8')
+    note(bytes=len(data))
     with translating('Error storing object'):
         await s3_request_async('PUT', bucket_name, object_name, body=data, config=config,
                                headers=write_headers(content_md5=content_md5, content_type=content_type,
                                                      if_match=if_match, if_none_match=if_none_match))
     return True
 
+@traced
 async def head_object_async(bucket_name: str, object_name: str, *, config: Config | None = None) -> ObjectInfo | None:
     '''
     `head_object` for the event loop.
@@ -158,8 +164,9 @@ async def head_object_async(bucket_name: str, object_name: str, *, config: Confi
         response = await s3_request_async('HEAD', bucket_name, object_name, config=config)
     except S3RequestError as e:
         return head_failure(e)
-    return object_info(response.headers)
+    return found_object(response.headers)
 
+@traced
 async def get_bytes_async(bucket_name: str, object_name: str, *, config: Config | None = None,
                           start: int | None = None, end: int | None = None) -> bytes:
     '''
@@ -168,6 +175,7 @@ async def get_bytes_async(bucket_name: str, object_name: str, *, config: Config 
     with translating('Error downloading object'):
         response = await s3_request_async('GET', bucket_name, object_name, config=config, headers=range_header(start, end))
     check_range_honoured(response.status, bucket_name, object_name, start, end)
+    note(bytes=len(response.content))
     return response.content
 
 def _write_chunk(handle, chunk: bytes, sha, md5) -> None:
@@ -175,6 +183,7 @@ def _write_chunk(handle, chunk: bytes, sha, md5) -> None:
     sha.update(chunk)
     md5.update(chunk)
 
+@traced
 async def get_file_async(bucket_name: str, object_name: str, file_path: Path, *, config: Config | None = None) -> bool:
     '''
     The object streams to a temporary file beside the destination,
@@ -196,6 +205,7 @@ async def get_file_async(bucket_name: str, object_name: str, file_path: Path, *,
             async for chunk in response.content.iter_chunked(STREAM_CHUNK_BYTES):
                 await asyncio.to_thread(_write_chunk, handle, chunk, sha, md5)
             await asyncio.to_thread(handle.close)
+            note(bytes=partial.stat().st_size)
             check_download(protocol, sha, md5, response.headers.get('ETag', ''), object_name)
             await asyncio.to_thread(os.replace, partial, file_path)
         except BaseException:
@@ -208,6 +218,7 @@ async def get_file_async(bucket_name: str, object_name: str, file_path: Path, *,
                                  headers=None, config=config, make_body=lambda: None,
                                  content_length=None, body_length=0, consume=stream_to_file)
 
+@traced
 async def list_objects_async(bucket_name: str, prefix: str, *, config: Config | None = None) -> list[dict]:
     '''
     List objects in an S3 bucket with the given prefix, sorted by last_modified descending.
@@ -218,8 +229,9 @@ async def list_objects_async(bucket_name: str, prefix: str, *, config: Config | 
     with translating('Error listing objects', ET.ParseError, TypeError, ValueError):
         while pager.more:
             pager.add((await s3_request_async('GET', bucket_name, params=pager.params(), config=config)).content)
-    return pager.results()
+    return listed(pager)
 
+@traced
 async def delete_file_async(bucket_name: str, object_name: str, *, config: Config | None = None) -> bool:
     '''
     Delete an object from object storage. Deleting an object that is not there succeeds, as it does on S3.

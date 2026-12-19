@@ -1,5 +1,8 @@
 import pytest
 import pytest_asyncio
+from opentelemetry import trace
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 from cryptography.hazmat.primitives import serialization
@@ -88,3 +91,17 @@ async def oci_server_fixture(monkeypatch, oci_private_key, oci_pem):
                 'OCI_CLI_KEY_FILE': str(oci_pem), 'S3_RETRY_BACKOFF': '0'}.items():
             monkeypatch.setenv(name, value)
         yield fake
+
+
+_SPANS = InMemorySpanExporter()
+_READING = []
+
+
+@pytest.fixture(name='spans')
+def spans_fixture():
+    '''The spans finished during the test (the contract plugin owns the global tracer provider; this reads along)'''
+    if not _READING:
+        trace.get_tracer_provider().add_span_processor(SimpleSpanProcessor(_SPANS))
+        _READING.append(True)
+    _SPANS.clear()
+    return _SPANS
