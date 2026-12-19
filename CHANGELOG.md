@@ -4,6 +4,12 @@ All notable changes to s3-client will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.6.0] - 2026-12-19
+
+### Changed
+
+- Added optional OpenTelemetry spans: when `opentelemetry-api` is installed (the new `otel` extra, `pip install "s3-client[otel]"`), every call, synchronous and asyncio, is a CLIENT span named `s3_client.<call>` with the `bucket` and, where known, the `bytes` moved, the `objects` listed or whether a HEAD `found` the object; keys and prefixes are never recorded and a failed call ends its span with an error status. Nothing is imported or wrapped without the API, and it is not a dependency of the library, only an optional extra. The spans are documented in `docs/TELEMETRY.md`.
+
 ## [0.5.2] - 2026-12-16
 
 ### Changed
