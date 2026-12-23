@@ -1,0 +1,1 @@
+A Grafana dashboard (S3 Client, with a Service selector) and an alert rule for failing S3 calls now live in this repo's `observability/` folder and are applied to Grafana from here. The library itself is unchanged.

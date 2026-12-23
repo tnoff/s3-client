@@ -1,0 +1,6 @@
+# Read by observability-lint (tnoff/observability-lint). The collector in tnoff/docker-apps turns spans into
+# traces_span_metrics_* series; this repo declares that so the lint checks the rules and panels here against it.
+# s3-client is a library: it has no service of its own, its spans carry the service_name of whichever service calls it,
+# so the queries here match on the span name and take the service from the dashboard's Service selector.
+span_metrics:
+  enabled: true

@@ -52,6 +52,25 @@ The package is `s3_client/`. Public names are re-exported from `__init__.py`; th
 - **OpenTelemetry is optional and is not a dependency; the `otel` extra is just `opentelemetry-api`.** `telemetry.py` imports `opentelemetry` inside a `try`, and without it `traced` returns the call unchanged. Every public call in both forms carries `@traced`; what a call learns (`bytes`, `objects`, `found`) goes on its span with `note()`, from the shared helper where the two forms share the code (`found_object`, `listed`) so they cannot drift. Never record an object key or prefix. `tests/test_telemetry.py` covers both forms and the no-OpenTelemetry path; the spans are in `telemetry.yaml`, checked by the otel-contract pytest plugin, so a new call or attribute must be documented there (`pytest --telemetry-update` drafts it).
 - `S3Response`, `ObjectInfo`, `S3Config` are the only types callers hold; the rest of `info.py` is internal.
 
+## Observability
+
+`telemetry.yaml` declares the spans the library emits. It has no `service:` because the library has none: its spans
+carry the `service_name` of whichever service calls it (hathor-server, hathor-sync and four discord services at the
+time of writing), and the span metrics the collector makes from them are `traces_span_metrics_*{span_name=~"s3_client[.].*"}`.
+
+`observability/` is what Flux applies to Grafana (a folder, one **S3 Client** dashboard with a Service selector, and one
+alert rule, `s3-client-call-errors`): the Grafana Operator turns it into resources in the `monitoring` namespace. They are
+written by hand, since the generator in observability-lint wants one service, and edited like any file. CI runs
+`observability-lint check .` against `telemetry.yaml` and a `kubectl kustomize` render when `observability/` or
+`telemetry.yaml` changes. Two choices are deliberate:
+
+- There is no latency alert: call duration follows object size (about 100 ms for a HEAD, seconds for a whole file), so a
+  threshold would measure the files. The dashboard shows duration by call to compare a call with its own history.
+- There is no spans-absent alert: a library that is not called is not a fault. Each service's own alerts say it stopped.
+
+A new span needs adding to `telemetry.yaml` (`pytest tests/ --telemetry-update`) as usual; the dashboard and the rule match
+`s3_client.*` by name, so they pick it up.
+
 ## Tests
 
 `tests/helpers.py` has the fakes, `tests/conftest.py` the fixtures. `server` is a real HTTP server on

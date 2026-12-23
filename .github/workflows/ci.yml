@@ -25,6 +25,7 @@ jobs:
   #   tests      s3_client/, tests/, pyproject.toml, tox.ini, .pylintrc*, telemetry.yaml, .github/
   #   spellcheck README.md, .spellcheck/, .github/
   #   workflows  .github/
+  #   observability  observability/, telemetry.yaml, .github/
   #
   # This is an ALLOW-list: a path not named here runs nothing. So a new top-level source directory (a move to
   # src/, say) must be added to `tests` or its changes ship untested. The secret scan is not gated at all:
@@ -45,6 +46,7 @@ jobs:
       tests: ${{ steps.filter.outputs.tests }}
       spellcheck: ${{ steps.filter.outputs.spellcheck }}
       workflows: ${{ steps.filter.outputs.workflows }}
+      observability: ${{ steps.filter.outputs.observability }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
@@ -75,6 +77,7 @@ jobs:
           flag tests '^(s3_client/|tests/|pyproject\.toml$|tox\.ini$|\.pylintrc|telemetry\.yaml$|\.github/)'
           flag spellcheck '^(README\.md$|\.spellcheck/|\.github/)'
           flag workflows '^\.github/'
+          flag observability '^(observability/|telemetry\.yaml$|\.github/)'
 
   # Secret scan and workflow contracts in one job (composite actions, so one runner and one checkout).
   #
@@ -150,6 +153,32 @@ jobs:
       app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
       app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
 
+  # The dashboard and alert rule in observability/ (applied to Grafana by Flux and the Grafana Operator, see
+  # tnoff/docker-apps#2341). observability-lint checks every query against telemetry.yaml and the collector's span
+  # metrics declared in observability/lint.yaml; the kustomize build proves what Flux will apply still renders.
+  observability:
+    name: Observability
+    needs: changes
+    if: needs.changes.outputs.observability == 'true'
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Install observability-lint
+        run: pip install "git+https://github.com/tnoff/observability-lint@v0.11.0"
+
+      - name: Lint
+        run: observability-lint check .
+
+      - name: Render what Flux applies
+        run: kubectl kustomize observability > /dev/null
+
   result:
     name: CI result
     # The stable name for the branch ruleset to require.
@@ -160,7 +189,7 @@ jobs:
     # This job always runs and its name never changes, so the ruleset requires exactly one context and the
     # jobs underneath stay free to change.
     if: always()
-    needs: [changes, checks, spellcheck, test]
+    needs: [changes, checks, spellcheck, test, observability]
     # 1 vCPU runner, listed at about a third of the per-minute rate: this job only reads a git diff or aggregates results (docker-apps#1872).
     runs-on: ubuntu-slim
     steps:
@@ -170,6 +199,7 @@ jobs:
           echo "checks:     ${{ needs.checks.result }}"
           echo "spellcheck: ${{ needs.spellcheck.result }}"
           echo "test:       ${{ needs.test.result }}"
+          echo "observability: ${{ needs.observability.result }}"
 
       - name: Fail if any job failed
         # `skipped` is deliberately allowed: a PR that touches no source skips the tests, which is the intended outcome.
@@ -177,7 +207,8 @@ jobs:
           needs.changes.result == 'failure' || needs.changes.result == 'cancelled' ||
           needs.checks.result == 'failure' || needs.checks.result == 'cancelled' ||
           needs.spellcheck.result == 'failure' || needs.spellcheck.result == 'cancelled' ||
-          needs.test.result == 'failure' || needs.test.result == 'cancelled'
+          needs.test.result == 'failure' || needs.test.result == 'cancelled' ||
+          needs.observability.result == 'failure' || needs.observability.result == 'cancelled'
         run: |
           echo "::error::One or more CI jobs did not pass."
           exit 1
