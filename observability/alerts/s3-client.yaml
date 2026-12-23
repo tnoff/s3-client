@@ -29,6 +29,8 @@ spec:
       notificationSettings:
         receiver: Discord
       annotations:
+        __dashboardUid__: s3-client
+        __panelId__: "7"
         summary: S3 calls are failing
         description: 'More than 5% of the S3 calls made by every service using s3-client ended in error over the last 30m, and
           at least 3 did. That is the object store refusing or not answering: check the Calls in error panel on the S3 Client
