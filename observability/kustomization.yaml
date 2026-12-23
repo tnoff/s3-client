@@ -1,0 +1,24 @@
+# What Flux applies from this repo (see tnoff/docker-apps#2341). The Grafana Operator turns these resources into a
+# folder, a dashboard and an alert rule in the Grafana in the monitoring namespace.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+configurations:
+  - nameref.yaml
+labels:
+  - pairs:
+      tnoff.dev/repo: s3-client
+      tnoff.dev/service: s3-client
+    includeSelectors: false
+resources:
+  - folder.yaml
+  - dashboard.yaml
+  - alerts/s3-client.yaml
+configMapGenerator:
+  - name: s3-client-dashboard
+    options:
+      labels:
+        # Without this label the operator does not notice a ConfigMap change.
+        app.kubernetes.io/managed-by: grafana-operator
+    files:
+      - s3-client.json=dashboards/s3-client.json

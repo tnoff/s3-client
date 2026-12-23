@@ -1,0 +1,80 @@
+# The span alert of the s3-client library. A library has no service, so there is one rule across every service that uses it
+# (hathor-server, hathor-sync, discord-broker, discord-db, discord-downloader, discord-gateway at the time of writing)
+# and no spans-absent or latency rule: absence is each service's own alert, and call duration follows object size, from
+# about 100 ms for a HEAD to seconds for a whole file, so a threshold would measure the files.
+#
+# s3-client-call-errors fires when more than 5% of the S3 calls ended in error over 30 minutes and at least 3 did. Nothing
+# alerted on S3 failing before: the cluster-wide trace error-rate rules only read SERVER and CONSUMER spans, and these
+# are CLIENT spans. There were no error spans in the 7 days before it was written.
+#
+# The uid is new on purpose (<repo>-<name>).
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaAlertRuleGroup
+metadata:
+  name: s3-client
+spec:
+  name: s3-client
+  folderRef: s3-client
+  interval: 1m
+  instanceSelector:
+    matchLabels:
+      dashboards: grafana
+  rules:
+    - uid: s3-client-call-errors
+      title: S3 Client Calls Failing
+      condition: C
+      for: 0s
+      noDataState: OK
+      execErrState: KeepLast
+      notificationSettings:
+        receiver: Discord
+      annotations:
+        summary: S3 calls are failing
+        description: 'More than 5% of the S3 calls made by every service using s3-client ended in error over the last 30m, and
+          at least 3 did. That is the object store refusing or not answering: check the Calls in error panel on the S3 Client
+          dashboard for which service and call, then the failing spans in Tempo: {name=~"s3_client.*" && status=error}. A call
+          that finds nothing (a HEAD for a missing object, deleting a missing one) is not an error. It stays quiet below 3 failed
+          calls, so one transient failure does not page.'
+      data:
+      - refId: A
+        datasourceUid: mimir
+        relativeTimeRange:
+          from: 1800
+          to: 0
+        model:
+          refId: A
+          datasource:
+            type: prometheus
+            uid: mimir
+          editorMode: code
+          instant: true
+          range: false
+          expr: sum(increase(traces_span_metrics_calls{span_name=~"s3_client[.].*", status_code="STATUS_CODE_ERROR"}[30m])) /
+            sum(increase(traces_span_metrics_calls{span_name=~"s3_client[.].*"}[30m])) and (sum(increase(traces_span_metrics_calls{span_name=~"s3_client[.].*",
+            status_code="STATUS_CODE_ERROR"}[30m])) >= 3)
+      - refId: C
+        datasourceUid: __expr__
+        relativeTimeRange:
+          from: 0
+          to: 0
+        model:
+          refId: C
+          type: threshold
+          expression: A
+          datasource:
+            type: __expr__
+            uid: __expr__
+          conditions:
+          - evaluator:
+              type: gt
+              params:
+              - 0.05
+            operator:
+              type: and
+            query:
+              params:
+              - C
+            reducer:
+              type: last
+              params: []
+            type: query
