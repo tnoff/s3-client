@@ -1,3 +1,4 @@
+import asyncio
 import importlib
 import sys
 
@@ -72,6 +73,32 @@ async def test_a_failed_call_ends_its_span_with_an_error(server, variant, spans,
     span = only(spans, name_of(variant, 'get_bytes'))
     assert span.status.status_code == StatusCode.ERROR
     assert span.events[0].name == 'exception'
+
+
+@pytest.mark.asyncio
+async def test_a_call_that_succeeds_ends_ok_not_unset(server, variant, spans):
+    server.answers.append((200, LISTING, {}))
+    await call(variant, 'list_objects', 'bucket', 'a/')
+    assert only(spans, name_of(variant, 'list_objects')).status.status_code == StatusCode.OK
+
+
+@pytest.mark.asyncio
+async def test_a_cancelled_async_call_ends_in_error_not_unset(spans):
+    started = asyncio.Event()
+
+    # Named for a documented call, since the span takes its name from the function
+    @telemetry.traced
+    async def list_objects_async(_bucket):
+        started.set()
+        await asyncio.sleep(60)
+
+    task = asyncio.create_task(list_objects_async('bucket'))
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    span = only(spans, 's3_client.list_objects_async')
+    assert (span.status.status_code, span.status.description) == (StatusCode.ERROR, 'cancelled')
 
 
 def test_note_outside_a_call_does_nothing():
