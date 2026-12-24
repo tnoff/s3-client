@@ -4,6 +4,13 @@ All notable changes to s3-client will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.6.1] - 2026-12-24
+
+### Changed
+
+- A Grafana dashboard (S3 Client, with a Service selector) and an alert rule for failing S3 calls now live in this repo's `observability/` folder and are applied to Grafana from here. The library itself is unchanged.
+- Every call's span now ends with a status. A call that succeeded left its span UNSET, which a consumer counting OK and ERROR spans saw as a third kind of outcome (the db pod's `s3_client.upload_file_async` spans were UNSET in Tempo). A successful call ends its span OK, and an asyncio call that was cancelled ends it ERROR with the description `cancelled`, since a cancellation is not an exception and the SDK did not mark it. A failed call is unchanged: ERROR with the exception recorded.
+
 ## [0.6.0] - 2026-12-19
 
 ### Changed
