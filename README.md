@@ -89,7 +89,7 @@ Differences from S3 that a caller can see:
 If `opentelemetry-api` is installed (the `otel` extra), every call is one CLIENT span, `s3_client.<call>` (`s3_client.get_file`,
 `s3_client.get_file_async`, ...), with the `bucket` and, where the call knows them, the `bytes` moved, the
 `objects` listed or whether a HEAD `found` the object. Object keys and prefixes are never recorded. A failed
-call ends its span with an error status and the exception. Without the API nothing is imported or wrapped, and
+call ends its span with an error status and the exception, a cancelled one with an error status and the description `cancelled`, and any other call with an OK status. Without the API nothing is imported or wrapped, and
 with the API but no SDK the spans are no-ops, so the library has no OpenTelemetry dependency and a consumer
 that does not export telemetry sees no change. Install the `otel` extra (`pip install "s3-client[otel]"`, which
 is `opentelemetry-api`) to get them; an application that already has the SDK has the API and needs nothing

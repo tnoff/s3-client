@@ -7,14 +7,18 @@ extra, and with the API but no SDK configured the spans are no-ops.
 Each call is one CLIENT span named `s3_client.<call>` (`s3_client.get_file`, `s3_client.upload_file_async`,
 ...) with the `bucket`, and the `bytes` moved or the `objects` listed where the call knows them. Object keys
 and prefixes are never recorded: a key can carry names the operator would rather not export. A failed
-call ends its span with an error status and the exception recorded.
+call ends its span with an error status and the exception recorded, a call that was cancelled with an error
+status and the description `cancelled` (it did not finish), and every other call with an OK status, so no span
+is left UNSET.
 '''
+import asyncio
 import functools
 import inspect
 from contextvars import ContextVar
 
 try:
     from opentelemetry import trace
+    from opentelemetry.trace import StatusCode
 except ImportError:  # no OpenTelemetry in this environment: the calls are left as they are
     trace = None
 
@@ -57,7 +61,13 @@ def traced(call):
             with start(args, kwargs) as span:
                 token = _SPAN.set(span)
                 try:
-                    return await call(*args, **kwargs)
+                    result = await call(*args, **kwargs)
+                    span.set_status(StatusCode.OK)
+                    return result
+                except asyncio.CancelledError:
+                    # Not an Exception, so the span would end with no status; the call did not finish
+                    span.set_status(StatusCode.ERROR, 'cancelled')
+                    raise
                 finally:
                     _SPAN.reset(token)
         return wrapper_async
@@ -67,7 +77,9 @@ def traced(call):
         with start(args, kwargs) as span:
             token = _SPAN.set(span)
             try:
-                return call(*args, **kwargs)
+                result = call(*args, **kwargs)
+                span.set_status(StatusCode.OK)
+                return result
             finally:
                 _SPAN.reset(token)
     return wrapper
