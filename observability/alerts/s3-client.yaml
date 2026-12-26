@@ -28,6 +28,9 @@ spec:
       execErrState: KeepLast
       notificationSettings:
         receiver: Discord
+      labels:
+        system: platform
+        component: s3-client
       annotations:
         __dashboardUid__: s3-client
         __panelId__: "7"
