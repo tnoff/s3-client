@@ -64,7 +64,7 @@ written by hand, since the generator in observability-lint wants one service, an
 `observability-lint check .` against `telemetry.yaml` and a `kubectl kustomize` render when `observability/` or
 `telemetry.yaml` changes. It also holds two **library panels** (`s3-client-p95`, `s3-client-errors`, in `library-panels/`): a
 system dashboard in tnoff/docker-apps embeds one by uid and sets a `$services` variable to its own services, so each system
-shows its slice of this library's data without pasting the query. Keep their uid and name stable, since dashboards refer to
+shows its slice of this library's data without pasting the query. Keep their uid and `name` stable (the operator takes the name from the model's `name`, not its `title`; a dashboard reference needs it), since dashboards refer to
 them; the lint does not read library panels, so run their queries in Mimir after a change. Two choices are deliberate:
 
 - There is no latency alert: call duration follows object size (about 100 ms for a HEAD, seconds for a whole file), so a

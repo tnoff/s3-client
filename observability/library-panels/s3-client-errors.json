@@ -1,4 +1,5 @@
 {
+  "name": "S3 calls in error",
   "title": "S3 calls in error",
   "description": "Calls of the s3-client library that ended in error (the store refused or did not answer, or the object was not what was expected), by the service that made them, for the services of the dashboard it is on (its $services variable). A call that finds nothing, like a HEAD for a missing object, is not an error. Owned by tnoff/s3-client; alert: S3 Client Call Errors.",
   "type": "timeseries",
