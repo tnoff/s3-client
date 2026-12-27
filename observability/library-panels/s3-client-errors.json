@@ -1,80 +1,76 @@
 {
-  "name": "S3 calls in error",
-  "kind": 1,
-  "model": {
-    "title": "S3 calls in error",
-    "description": "Calls of the s3-client library that ended in error (the store refused or did not answer, or the object was not what was expected), by the service that made them, for the services of the dashboard it is on (its $services variable). A call that finds nothing, like a HEAD for a missing object, is not an error. Owned by tnoff/s3-client; alert: S3 Client Call Errors.",
-    "type": "timeseries",
-    "datasource": {
-      "type": "prometheus",
-      "uid": "mimir"
-    },
-    "fieldConfig": {
-      "defaults": {
-        "color": {
-          "mode": "thresholds"
+  "title": "S3 calls in error",
+  "description": "Calls of the s3-client library that ended in error (the store refused or did not answer, or the object was not what was expected), by the service that made them, for the services of the dashboard it is on (its $services variable). A call that finds nothing, like a HEAD for a missing object, is not an error. Owned by tnoff/s3-client; alert: S3 Client Call Errors.",
+  "type": "timeseries",
+  "datasource": {
+    "type": "prometheus",
+    "uid": "mimir"
+  },
+  "fieldConfig": {
+    "defaults": {
+      "color": {
+        "mode": "thresholds"
+      },
+      "custom": {
+        "drawStyle": "line",
+        "lineWidth": 1,
+        "fillOpacity": 10,
+        "showPoints": "never",
+        "spanGaps": false,
+        "lineInterpolation": "linear",
+        "thresholdsStyle": {
+          "mode": "dashed"
         },
-        "custom": {
-          "drawStyle": "line",
-          "lineWidth": 1,
-          "fillOpacity": 10,
-          "showPoints": "never",
-          "spanGaps": false,
-          "lineInterpolation": "linear",
-          "thresholdsStyle": {
-            "mode": "dashed"
+        "stacking": {
+          "mode": "none",
+          "group": "A"
+        }
+      },
+      "mappings": [],
+      "noValue": "0",
+      "thresholds": {
+        "mode": "absolute",
+        "steps": [
+          {
+            "color": "green",
+            "value": null
           },
-          "stacking": {
-            "mode": "none",
-            "group": "A"
+          {
+            "color": "red",
+            "value": 1
           }
-        },
-        "mappings": [],
-        "noValue": "0",
-        "thresholds": {
-          "mode": "absolute",
-          "steps": [
-            {
-              "color": "green",
-              "value": null
-            },
-            {
-              "color": "red",
-              "value": 1
-            }
-          ]
-        },
-        "unit": "none",
-        "min": 0,
-        "decimals": 0
+        ]
       },
-      "overrides": []
+      "unit": "none",
+      "min": 0,
+      "decimals": 0
     },
-    "options": {
-      "legend": {
-        "displayMode": "list",
-        "placement": "bottom",
-        "showLegend": true,
-        "calcs": []
+    "overrides": []
+  },
+  "options": {
+    "legend": {
+      "displayMode": "list",
+      "placement": "bottom",
+      "showLegend": true,
+      "calcs": []
+    },
+    "tooltip": {
+      "mode": "multi",
+      "sort": "none"
+    }
+  },
+  "targets": [
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
       },
-      "tooltip": {
-        "mode": "multi",
-        "sort": "none"
-      }
-    },
-    "targets": [
-      {
-        "datasource": {
-          "type": "prometheus",
-          "uid": "mimir"
-        },
-        "editorMode": "code",
-        "expr": "sum by (service_name) (increase(traces_span_metrics_calls{span_name=~\"s3_client[.].*\", service_name=~\"$services\", status_code=\"STATUS_CODE_ERROR\"}[$__rate_interval]))",
-        "legendFormat": "{{service_name}}",
-        "range": true,
-        "instant": false,
-        "refId": "A"
-      }
-    ]
-  }
+      "editorMode": "code",
+      "expr": "sum by (service_name) (increase(traces_span_metrics_calls{span_name=~\"s3_client[.].*\", service_name=~\"$services\", status_code=\"STATUS_CODE_ERROR\"}[$__rate_interval]))",
+      "legendFormat": "{{service_name}}",
+      "range": true,
+      "instant": false,
+      "refId": "A"
+    }
+  ]
 }

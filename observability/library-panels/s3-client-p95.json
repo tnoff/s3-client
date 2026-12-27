@@ -1,83 +1,79 @@
 {
-  "name": "S3 call duration p95",
-  "kind": 1,
-  "model": {
-    "title": "S3 call duration p95",
-    "description": "p95 duration of the s3-client library's calls (CLIENT spans s3_client.*), by the service that made them, for the services of the dashboard it is on (its $services variable). It follows object size: whole-file transfers take seconds, a HEAD or a list about 100 ms. The duration buckets stop at 15 s. Owned by tnoff/s3-client; the full view is the S3 Client dashboard.",
-    "type": "timeseries",
-    "datasource": {
-      "type": "prometheus",
-      "uid": "mimir"
-    },
-    "fieldConfig": {
-      "defaults": {
-        "color": {
-          "mode": "thresholds"
+  "title": "S3 call duration p95",
+  "description": "p95 duration of the s3-client library's calls (CLIENT spans s3_client.*), by the service that made them, for the services of the dashboard it is on (its $services variable). It follows object size: whole-file transfers take seconds, a HEAD or a list about 100 ms. The duration buckets stop at 15 s. Owned by tnoff/s3-client; the full view is the S3 Client dashboard.",
+  "type": "timeseries",
+  "datasource": {
+    "type": "prometheus",
+    "uid": "mimir"
+  },
+  "fieldConfig": {
+    "defaults": {
+      "color": {
+        "mode": "thresholds"
+      },
+      "custom": {
+        "drawStyle": "line",
+        "lineWidth": 1,
+        "fillOpacity": 10,
+        "showPoints": "never",
+        "spanGaps": false,
+        "lineInterpolation": "linear",
+        "thresholdsStyle": {
+          "mode": "dashed"
         },
-        "custom": {
-          "drawStyle": "line",
-          "lineWidth": 1,
-          "fillOpacity": 10,
-          "showPoints": "never",
-          "spanGaps": false,
-          "lineInterpolation": "linear",
-          "thresholdsStyle": {
-            "mode": "dashed"
+        "stacking": {
+          "mode": "none",
+          "group": "A"
+        }
+      },
+      "mappings": [],
+      "noValue": "no data",
+      "thresholds": {
+        "mode": "absolute",
+        "steps": [
+          {
+            "color": "green",
+            "value": null
           },
-          "stacking": {
-            "mode": "none",
-            "group": "A"
+          {
+            "color": "yellow",
+            "value": 5000
+          },
+          {
+            "color": "red",
+            "value": 10000
           }
-        },
-        "mappings": [],
-        "noValue": "no data",
-        "thresholds": {
-          "mode": "absolute",
-          "steps": [
-            {
-              "color": "green",
-              "value": null
-            },
-            {
-              "color": "yellow",
-              "value": 5000
-            },
-            {
-              "color": "red",
-              "value": 10000
-            }
-          ]
-        },
-        "unit": "ms",
-        "min": 0
+        ]
       },
-      "overrides": []
+      "unit": "ms",
+      "min": 0
     },
-    "options": {
-      "legend": {
-        "displayMode": "list",
-        "placement": "bottom",
-        "showLegend": true,
-        "calcs": []
+    "overrides": []
+  },
+  "options": {
+    "legend": {
+      "displayMode": "list",
+      "placement": "bottom",
+      "showLegend": true,
+      "calcs": []
+    },
+    "tooltip": {
+      "mode": "multi",
+      "sort": "none"
+    }
+  },
+  "targets": [
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "mimir"
       },
-      "tooltip": {
-        "mode": "multi",
-        "sort": "none"
-      }
-    },
-    "targets": [
-      {
-        "datasource": {
-          "type": "prometheus",
-          "uid": "mimir"
-        },
-        "editorMode": "code",
-        "expr": "histogram_quantile(0.95, sum by (le, service_name) (rate(traces_span_metrics_duration_bucket{span_name=~\"s3_client[.].*\", service_name=~\"$services\"}[30m])))",
-        "legendFormat": "{{service_name}}",
-        "range": true,
-        "instant": false,
-        "refId": "A"
-      }
-    ]
-  }
+      "editorMode": "code",
+      "expr": "histogram_quantile(0.95, sum by (le, service_name) (rate(traces_span_metrics_duration_bucket{span_name=~\"s3_client[.].*\", service_name=~\"$services\"}[30m])))",
+      "legendFormat": "{{service_name}}",
+      "range": true,
+      "instant": false,
+      "refId": "A"
+    }
+  ]
 }
