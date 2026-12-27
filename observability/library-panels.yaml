@@ -1,0 +1,31 @@
+# Panels that other repos' dashboards embed (by uid, as a library panel) to show their slice of this library's
+# data: a system dashboard in tnoff/docker-apps sets a $services variable and adds the panel. The query lives here
+# once; the dashboards only name it. Keep the uid and name stable, a dashboard refers to them.
+---
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaLibraryPanel
+metadata:
+  name: s3-client-p95
+spec:
+  uid: s3-client-p95
+  folderRef: s3-client
+  instanceSelector:
+    matchLabels:
+      dashboards: grafana
+  configMapRef:
+    name: s3-client-library-panels
+    key: s3-client-p95.json
+---
+apiVersion: grafana.integreatly.org/v1beta1
+kind: GrafanaLibraryPanel
+metadata:
+  name: s3-client-errors
+spec:
+  uid: s3-client-errors
+  folderRef: s3-client
+  instanceSelector:
+    matchLabels:
+      dashboards: grafana
+  configMapRef:
+    name: s3-client-library-panels
+    key: s3-client-errors.json
