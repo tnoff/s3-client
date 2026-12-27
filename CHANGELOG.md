@@ -4,6 +4,12 @@ All notable changes to s3-client will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+## [0.6.2] - 2026-12-27
+
+### Changed
+
+- Fixed a read of an object that is not there ending its span in ERROR. `get_bytes`, `get_file` and their asyncio forms still raise `ObjectStorageException` (status 404) as before, but the span now ends OK with `found` false, as a HEAD's does, so a caller that reads a cache before filling it no longer shows an error span, or trips the S3 Client Calls Failing alert, on every miss. A 404 for a missing bucket (`NoSuchBucket`, `BucketNotFound`) and every other failure still end the span in ERROR with the exception recorded.
+
 ## [0.6.1] - 2026-12-24
 
 ### Changed
