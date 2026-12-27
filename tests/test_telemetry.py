@@ -76,6 +76,28 @@ async def test_a_failed_call_ends_its_span_with_an_error(server, variant, spans,
 
 
 @pytest.mark.asyncio
+async def test_reading_a_missing_object_still_raises_but_is_not_an_error_span(server, variant, spans, monkeypatch):
+    monkeypatch.setenv('AWS_MAX_ATTEMPTS', '1')
+    server.answers.append((404, b'<Error><Code>NoSuchKey</Code><Message>gone</Message></Error>', {}))
+    with pytest.raises(ObjectStorageException) as raised:
+        await call(variant, 'get_bytes', 'bucket', 'a')
+    assert raised.value.status == 404
+    span = only(spans, name_of(variant, 'get_bytes'))
+    assert span.status.status_code == StatusCode.OK
+    assert dict(span.attributes)['found'] is False
+    assert not span.events
+
+
+@pytest.mark.asyncio
+async def test_a_missing_bucket_is_still_an_error_span(server, variant, spans, monkeypatch):
+    monkeypatch.setenv('AWS_MAX_ATTEMPTS', '1')
+    server.answers.append((404, b'<Error><Code>NoSuchBucket</Code><Message>gone</Message></Error>', {}))
+    with pytest.raises(ObjectStorageException):
+        await call(variant, 'get_bytes', 'bucket', 'a')
+    assert only(spans, name_of(variant, 'get_bytes')).status.status_code == StatusCode.ERROR
+
+
+@pytest.mark.asyncio
 async def test_a_call_that_succeeds_ends_ok_not_unset(server, variant, spans):
     server.answers.append((200, LISTING, {}))
     await call(variant, 'list_objects', 'bucket', 'a/')
