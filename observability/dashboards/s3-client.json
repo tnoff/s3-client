@@ -66,26 +66,34 @@
   },
   "panels": [
     {
-      "type": "stat",
-      "title": "Call success rate",
-      "description": "Share of S3 calls that did not end in error over the selected range, for the selected services (CLIENT spans of s3-client). A call that finds nothing (a HEAD for a missing object, deleting a missing one) is not an error.",
       "datasource": {
         "type": "prometheus",
         "uid": "mimir"
       },
-      "gridPos": {
-        "x": 0,
-        "y": 0,
-        "w": 6,
-        "h": 6
-      },
+      "description": "Share of S3 calls that did not end in error over a rolling 30 minute window, for the selected services (CLIENT spans of s3-client). A call that finds nothing (a HEAD for a missing object, deleting a missing one) is not an error.",
       "fieldConfig": {
         "defaults": {
-          "unit": "percentunit",
           "color": {
             "mode": "thresholds"
           },
-          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanGaps": false,
+            "lineInterpolation": "linear",
+            "thresholdsStyle": {
+              "mode": "dashed"
+            },
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisSoftMin": 0.9
+          },
+          "mappings": [],
+          "noValue": "no data",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -103,23 +111,30 @@
               }
             ]
           },
-          "min": 0,
-          "max": 1
+          "unit": "percentunit",
+          "max": 1,
+          "decimals": 2
         },
         "overrides": []
       },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 6
+      },
+      "id": 1,
       "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false,
+          "calcs": []
         },
-        "colorMode": "value",
-        "graphMode": "area",
-        "textMode": "auto",
-        "justifyMode": "auto"
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
       },
       "targets": [
         {
@@ -129,34 +144,43 @@
             "uid": "mimir"
           },
           "editorMode": "code",
+          "legendFormat": "Call success rate",
+          "expr": "sum(increase(traces_span_metrics_calls{span_name=~\"s3_client[.].*\", service_name=~\"$service\", status_code!=\"STATUS_CODE_ERROR\"}[30m])) / sum(increase(traces_span_metrics_calls{span_name=~\"s3_client[.].*\", service_name=~\"$service\"}[30m]))",
           "range": true,
-          "expr": "sum(increase(traces_span_metrics_calls{span_name=~\"s3_client[.].*\", service_name=~\"$service\", status_code!=\"STATUS_CODE_ERROR\"}[$__range])) / sum(increase(traces_span_metrics_calls{span_name=~\"s3_client[.].*\", service_name=~\"$service\"}[$__range]))",
-          "legendFormat": "Call success rate"
+          "instant": false
         }
       ],
-      "id": 1
+      "title": "Call success rate",
+      "type": "timeseries"
     },
     {
-      "type": "stat",
-      "title": "Calls",
-      "description": "S3 calls made over the selected range by the selected services, counting every call s3-client makes (reads, writes, lists, heads, deletes).",
       "datasource": {
         "type": "prometheus",
         "uid": "mimir"
       },
-      "gridPos": {
-        "x": 6,
-        "y": 0,
-        "w": 6,
-        "h": 6
-      },
+      "description": "S3 calls made, per second by the selected services, counting every call s3-client makes (reads, writes, lists, heads, deletes).",
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
           "color": {
-            "mode": "thresholds"
+            "mode": "palette-classic"
           },
-          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanGaps": false,
+            "lineInterpolation": "linear",
+            "thresholdsStyle": {
+              "mode": "off"
+            },
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "mappings": [],
+          "noValue": "no data",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -165,22 +189,31 @@
                 "value": null
               }
             ]
-          }
+          },
+          "unit": "reqps",
+          "min": 0,
+          "decimals": 0
         },
         "overrides": []
       },
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 6
+      },
+      "id": 2,
       "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false,
+          "calcs": []
         },
-        "colorMode": "value",
-        "graphMode": "area",
-        "textMode": "auto",
-        "justifyMode": "auto"
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
       },
       "targets": [
         {
@@ -190,34 +223,43 @@
             "uid": "mimir"
           },
           "editorMode": "code",
+          "legendFormat": "Calls",
+          "expr": "sum(rate(traces_span_metrics_calls{span_name=~\"s3_client[.].*\", service_name=~\"$service\"}[$__rate_interval]))",
           "range": true,
-          "expr": "sum(increase(traces_span_metrics_calls{span_name=~\"s3_client[.].*\", service_name=~\"$service\"}[$__range]))",
-          "legendFormat": "Calls"
+          "instant": false
         }
       ],
-      "id": 2
+      "title": "Calls per second",
+      "type": "timeseries"
     },
     {
-      "type": "stat",
-      "title": "Calls in error",
-      "description": "Calls that ended in error over the selected range: the store refused or did not answer, or the object was not what was expected.",
       "datasource": {
         "type": "prometheus",
         "uid": "mimir"
       },
-      "gridPos": {
-        "x": 12,
-        "y": 0,
-        "w": 6,
-        "h": 6
-      },
+      "description": "Calls that ended in error in each interval of the graph: the store refused or did not answer, or the object was not what was expected.",
       "fieldConfig": {
         "defaults": {
-          "unit": "short",
           "color": {
             "mode": "thresholds"
           },
-          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanGaps": false,
+            "lineInterpolation": "linear",
+            "thresholdsStyle": {
+              "mode": "dashed"
+            },
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "mappings": [],
+          "noValue": "no data",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -230,22 +272,31 @@
                 "value": 1
               }
             ]
-          }
+          },
+          "unit": "short",
+          "min": 0,
+          "decimals": 0
         },
         "overrides": []
       },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 6
+      },
+      "id": 3,
       "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false,
+          "calcs": []
         },
-        "colorMode": "value",
-        "graphMode": "area",
-        "textMode": "auto",
-        "justifyMode": "auto"
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
       },
       "targets": [
         {
@@ -255,34 +306,43 @@
             "uid": "mimir"
           },
           "editorMode": "code",
+          "legendFormat": "Calls in error",
+          "expr": "sum(increase(traces_span_metrics_calls{span_name=~\"s3_client[.].*\", service_name=~\"$service\", status_code=\"STATUS_CODE_ERROR\"}[$__rate_interval])) or vector(0)",
           "range": true,
-          "expr": "sum(increase(traces_span_metrics_calls{span_name=~\"s3_client[.].*\", service_name=~\"$service\", status_code=\"STATUS_CODE_ERROR\"}[$__range])) or vector(0)",
-          "legendFormat": "Calls in error"
+          "instant": false
         }
       ],
-      "id": 3
+      "title": "Calls in error",
+      "type": "timeseries"
     },
     {
-      "type": "stat",
-      "title": "Call duration p95",
-      "description": "p95 of the call duration over the selected range, in milliseconds. It follows object size: transfers of whole files take seconds, a HEAD or a list takes about 100 ms. The duration buckets stop at 15 s.",
       "datasource": {
         "type": "prometheus",
         "uid": "mimir"
       },
-      "gridPos": {
-        "x": 18,
-        "y": 0,
-        "w": 6,
-        "h": 6
-      },
+      "description": "p95 of the call duration over a rolling 30 minute window, in milliseconds. It follows object size: transfers of whole files take seconds, a HEAD or a list takes about 100 ms. The duration buckets stop at 15 s.",
       "fieldConfig": {
         "defaults": {
-          "unit": "ms",
           "color": {
             "mode": "thresholds"
           },
-          "decimals": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanGaps": false,
+            "lineInterpolation": "linear",
+            "thresholdsStyle": {
+              "mode": "dashed"
+            },
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          },
+          "mappings": [],
+          "noValue": "no data",
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -299,22 +359,31 @@
                 "value": 10000
               }
             ]
-          }
+          },
+          "unit": "ms",
+          "min": 0,
+          "decimals": 0
         },
         "overrides": []
       },
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 6
+      },
+      "id": 4,
       "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": false,
+          "calcs": []
         },
-        "colorMode": "value",
-        "graphMode": "area",
-        "textMode": "auto",
-        "justifyMode": "auto"
+        "tooltip": {
+          "mode": "single",
+          "sort": "none"
+        }
       },
       "targets": [
         {
@@ -324,12 +393,14 @@
             "uid": "mimir"
           },
           "editorMode": "code",
+          "legendFormat": "Call duration p95",
+          "expr": "histogram_quantile(0.95, sum by (le) (increase(traces_span_metrics_duration_bucket{span_name=~\"s3_client[.].*\", service_name=~\"$service\"}[30m])))",
           "range": true,
-          "expr": "histogram_quantile(0.95, sum by (le) (increase(traces_span_metrics_duration_bucket{span_name=~\"s3_client[.].*\", service_name=~\"$service\"}[$__range])))",
-          "legendFormat": "Call duration p95"
+          "instant": false
         }
       ],
-      "id": 4
+      "title": "Call duration p95",
+      "type": "timeseries"
     },
     {
       "type": "timeseries",
