@@ -29,7 +29,7 @@ spec:
       notificationSettings:
         receiver: Discord
       labels:
-        system: platform
+        system: shared-libraries
         component: s3-client
       annotations:
         __dashboardUid__: s3-client
